@@ -1,9 +1,11 @@
 import { useLocalization } from "@/src/localization/languageContext";
 import { useAppTheme } from "@/src/theme/themeContext";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Picker } from "@react-native-picker/picker";
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   AppState,
   Modal,
@@ -14,6 +16,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { downloadDailyReportPdf } from "@/src/utils/daily-report-pdf";
 
 // Worker type definition
 interface Worker {
@@ -433,6 +436,7 @@ export default function HomeScreen() {
   const [dayClosed, setDayClosed] = useState(false);
   const [reports, setReports] = useState<any[]>([]);
   const [selectedReport, setSelectedReport] = useState<any>(null);
+  const [isExportingReport, setIsExportingReport] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
   // V8.5 - Dynamic workers
@@ -1058,6 +1062,47 @@ export default function HomeScreen() {
     await AsyncStorage.removeItem("settlements");
     setSettlements([]);
     setDayClosed(false);
+  };
+
+  const downloadSelectedReport = async () => {
+    if (!selectedReport || isExportingReport) return;
+
+    setIsExportingReport(true);
+    try {
+      await downloadDailyReportPdf(selectedReport, {
+        projectName: t("projectTitle"),
+        salonName: t("salonTitle"),
+        dailyBusinessReport: t("dailyBusinessReport"),
+        reportDate: t("reportDate"),
+        generatedOn: t("reportGeneratedOn"),
+        financialSummary: t("financialSummary"),
+        totalRevenue: t("totalRevenue"),
+        totalExpenditure: t("totalExpenditure"),
+        netProfit: t("netProfit"),
+        revenueDetails: t("revenueDetails"),
+        totalCollection: t("totalCollection"),
+        cashCollection: t("cashCollection"),
+        upiCollection: t("upiCollection"),
+        workerEarnings: t("workerEarnings"),
+        workerName: t("worker"),
+        individualCollection: t("individualCollection"),
+        earningsShare: t("earningsShare"),
+        expenseDetails: t("expenseDetails"),
+        category: t("category"),
+        note: t("note"),
+        amount: t("amount"),
+        serviceBreakdown: t("serviceBreakdown"),
+        serviceName: t("service"),
+        serviceCount: t("serviceCount"),
+        closedAt: t("closedAt"),
+        noReportRows: t("noReportRows"),
+      });
+    } catch (error) {
+      console.error("Failed to generate or save the selected daily report", error);
+      Alert.alert(t("error"), t("pdfGenerationFailed"));
+    } finally {
+      setIsExportingReport(false);
+    }
   };
 
   const activeWorkerObjects = useMemo(
@@ -2239,6 +2284,33 @@ export default function HomeScreen() {
               {selectedReport.closedAt ? `\n${selectedReport.closedAt}` : ""}
             </Text>
 
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isExportingReport }}
+              disabled={isExportingReport}
+              style={[
+                styles.pdfDownloadButton,
+                { backgroundColor: colors.tint },
+                isExportingReport && styles.pdfDownloadButtonDisabled,
+              ]}
+              onPress={downloadSelectedReport}
+            >
+              {isExportingReport ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <MaterialIcons
+                  name="picture-as-pdf"
+                  size={21}
+                  color="#fff"
+                />
+              )}
+              <Text style={styles.buttonText}>
+                {isExportingReport
+                  ? t("generatingPdf")
+                  : t("downloadReportPdf")}
+              </Text>
+            </TouchableOpacity>
+
             <View
               style={[
                 styles.card,
@@ -2724,6 +2796,18 @@ const styles = StyleSheet.create({
     marginTop: 10,
     marginBottom: 20,
     alignItems: "center",
+  },
+  pdfDownloadButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    padding: 14,
+    marginBottom: 18,
+    borderRadius: 10,
+  },
+  pdfDownloadButtonDisabled: {
+    opacity: 0.65,
   },
   buttonText: {
     color: "#fff",
