@@ -34,9 +34,11 @@ Native PDF export generates the localized report, saves it in app-private docume
 - Admin auth, route-guard, and service-migration tests — 6 passed.
 - `npx expo export --platform android` — passed.
 - `npx expo prebuild --platform android --no-install` — passed; generated manifest and backup rules were inspected, then the generated native directory was removed.
+- EAS `preview` Android build — succeeded using the existing remote signing credentials for commit `8ae34d7`. [Download the APK](https://expo.dev/artifacts/eas/FBF7tMwN5iBbTlVrKsSSx9lOh3mrEapLcwGOZvHskAU.apk).
 - `git diff --check` — passed.
 
 The Node test command emits non-failing `MODULE_TYPELESS_PACKAGE_JSON` notices because TypeScript files are loaded with Node's experimental type stripping. The Expo package module mode was not changed to silence those notices.
+EAS also warned that `cli.appVersionSource` is unset and will be required in the future; the current build completed successfully, so this unrelated build setting was left unchanged.
 
 ## Manual Android checks remaining
 
