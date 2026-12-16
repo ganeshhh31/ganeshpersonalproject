@@ -1,7 +1,11 @@
-import { Stack } from "expo-router";
+import { Stack, type Href, usePathname, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import "react-native-reanimated";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
+import { ThemedText } from "@/components/themed-text";
+import { AuthProvider, useAuth } from "@/src/auth/authContext";
 import {
   LocalizationProvider,
   useLocalization,
@@ -13,28 +17,97 @@ export const unstable_settings = {
 };
 
 function AppShell() {
-  const { resolvedTheme } = useAppTheme();
+  const { colors, resolvedTheme } = useAppTheme();
   const { t } = useLocalization();
+  const { status } = useAuth();
+  const pathname = usePathname();
+  const router = useRouter();
+  const [requestedProtectedPath] = useState(() =>
+    status === "loading" && pathname !== "/" && pathname !== "/login"
+      ? pathname
+      : null,
+  );
+  const restoredRequestedPath = useRef(false);
+
+  useEffect(() => {
+    if (status !== "authenticated" || restoredRequestedPath.current) {
+      return;
+    }
+
+    restoredRequestedPath.current = true;
+    if (requestedProtectedPath) {
+      router.replace(requestedProtectedPath as Href);
+    }
+  }, [requestedProtectedPath, router, status]);
 
   return (
-    <>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="modal"
-          options={{ presentation: "modal", title: t("modalTitle") }}
-        />
-      </Stack>
+    <View style={styles.root}>
+      <View
+        accessibilityElementsHidden={status === "loading"}
+        importantForAccessibility={
+          status === "loading" ? "no-hide-descendants" : "auto"
+        }
+        style={styles.navigator}
+      >
+        <Stack>
+          <Stack.Protected
+            guard={status === "authenticated" || status === "loading"}
+          >
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          </Stack.Protected>
+          <Stack.Protected guard={status === "authenticated"}>
+            <Stack.Screen
+              name="modal"
+              options={{ presentation: "modal", title: t("modalTitle") }}
+            />
+          </Stack.Protected>
+          <Stack.Protected
+            guard={status === "unauthenticated" || status === "error"}
+          >
+            <Stack.Screen name="login" options={{ headerShown: false }} />
+          </Stack.Protected>
+        </Stack>
+      </View>
+      {status === "loading" ? (
+        <View
+          accessibilityViewIsModal
+          style={[
+            styles.authLoadingOverlay,
+            { backgroundColor: colors.background },
+          ]}
+        >
+          <ActivityIndicator color={colors.tint} />
+          <ThemedText>{t("loading")}</ThemedText>
+        </View>
+      ) : null}
       <StatusBar style={resolvedTheme === "dark" ? "light" : "dark"} />
-    </>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  navigator: {
+    flex: 1,
+  },
+  authLoadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 16,
+    zIndex: 1,
+  },
+});
 
 export default function RootLayout() {
   return (
     <LocalizationProvider>
       <AppThemeProvider>
-        <AppShell />
+        <AuthProvider>
+          <AppShell />
+        </AuthProvider>
       </AppThemeProvider>
     </LocalizationProvider>
   );

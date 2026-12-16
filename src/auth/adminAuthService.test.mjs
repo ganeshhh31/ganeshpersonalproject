@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { createAdminAuthService } from "./adminAuthService.ts";
+
+const createMemoryStore = (initialValue = null) => {
+  let value = initialValue;
+  return {
+    get: async () => value,
+    set: async (nextValue) => {
+      value = nextValue;
+    },
+    remove: async () => {
+      value = null;
+    },
+    value: () => value,
+  };
+};
+
+describe("admin authentication service", () => {
+  it("accepts only the configured admin credentials", async () => {
+    const store = createMemoryStore();
+    const auth = createAdminAuthService(store);
+
+    assert.deepEqual(await auth.login("", ""), {
+      success: false,
+      reason: "username-required",
+    });
+    assert.deepEqual(await auth.login("admin", ""), {
+      success: false,
+      reason: "password-required",
+    });
+    assert.deepEqual(await auth.login("worker", "demo@123"), {
+      success: false,
+      reason: "invalid-username",
+    });
+    assert.deepEqual(await auth.login("admin", "wrong"), {
+      success: false,
+      reason: "invalid-password",
+    });
+    assert.equal(store.value(), null);
+
+    assert.deepEqual(await auth.login("admin", "demo@123"), {
+      success: true,
+    });
+    assert.equal(store.value(), "authenticated");
+  });
+
+  it("restores a saved session and logs out without touching salon data", async () => {
+    const storedData = new Map([
+      ["workers", '[{"name":"Existing worker"}]'],
+      ["services", '[{"name":"Custom service"}]'],
+      ["reports", '[{"date":"2026-01-01"}]'],
+    ]);
+    const originalSalonData = new Map(storedData);
+    const sessionKey = "pankajOS.adminSession.v1";
+    const sessionStore = {
+      get: async () => storedData.get(sessionKey) ?? null,
+      set: async (value) => {
+        storedData.set(sessionKey, value);
+      },
+      remove: async () => {
+        storedData.delete(sessionKey);
+      },
+    };
+    const auth = createAdminAuthService(sessionStore);
+
+    await auth.login("admin", "demo@123");
+    const restartedAuth = createAdminAuthService(sessionStore);
+    assert.equal(await restartedAuth.restoreSession(), true);
+    assert.equal(storedData.get(sessionKey), "authenticated");
+
+    await restartedAuth.logout();
+    assert.equal(await auth.restoreSession(), false);
+    for (const [key, value] of originalSalonData) {
+      assert.equal(storedData.get(key), value);
+    }
+    assert.equal(storedData.has(sessionKey), false);
+  });
+});

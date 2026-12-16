@@ -7,11 +7,12 @@ import {
   getDailyReportPdfLabels,
   type DailyReportPdfLanguage,
 } from "@/src/localization/pdf";
+import { useAuth } from "@/src/auth/authContext";
 import { useAppTheme } from "@/src/theme/themeContext";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Picker } from "@react-native-picker/picker";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -466,6 +467,8 @@ const RecentTransactionsSection = React.memo(
 RecentTransactionsSection.displayName = "RecentTransactionsSection";
 
 export default function HomeScreen() {
+  const { status: authStatus } = useAuth();
+
   // V8.6 - Dynamic services
   const [services, setServices] = useState<Service[]>([]);
   const [selectedService, setSelectedService] = useState("");
@@ -525,20 +528,8 @@ export default function HomeScreen() {
   const [expenseCategory, setExpenseCategory] = useState("Rent");
   const [expenseNote, setExpenseNote] = useState("");
 
-  useEffect(() => {
-    loadAllData();
-
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        loadAllData();
-      }
-    });
-
-    return () => subscription.remove();
-  }, []);
-
   // V8.6 - Initialize default services if none exist
-  const initializeDefaultServices = async () => {
+  const initializeDefaultServices = useCallback(async () => {
     const defaultServices: Service[] = [
       { id: "1", name: "Hair Cut", price: 150 },
       { id: "2", name: "Beard", price: 80 },
@@ -551,7 +542,7 @@ export default function HomeScreen() {
 
     await AsyncStorage.setItem("services", JSON.stringify(defaultServices));
     return defaultServices;
-  };
+  }, []);
 
   // V8.6 - Add new service
   const addService = async (name: string, price: number) => {
@@ -710,7 +701,7 @@ export default function HomeScreen() {
   };
 
   // V8.5 - Initialize default workers if none exist
-  const initializeDefaultWorkers = async () => {
+  const initializeDefaultWorkers = useCallback(async () => {
     const defaultWorkers: Worker[] = [
       { id: "1", name: "Pankaj", active: true },
       { id: "2", name: "Ajit", active: true },
@@ -719,7 +710,7 @@ export default function HomeScreen() {
 
     await AsyncStorage.setItem("workers", JSON.stringify(defaultWorkers));
     return defaultWorkers;
-  };
+  }, []);
 
   // V8.5 - Add new worker
   const addWorker = async () => {
@@ -838,7 +829,7 @@ export default function HomeScreen() {
     );
   };
 
-  const loadAllData = async () => {
+  const loadAllData = useCallback(async () => {
     try {
       // V8.6 - Load services with proper migration
       let savedServices = await AsyncStorage.getItem("services");
@@ -875,11 +866,6 @@ export default function HomeScreen() {
       setServices(loadedServices);
 
       // Set default selected service
-      if (loadedServices.length > 0 && !selectedService) {
-        setSelectedService(loadedServices[0].name);
-        setAmount(loadedServices[0].price.toString());
-      }
-
       // V8.5 - Load workers
       let savedWorkers = await AsyncStorage.getItem("workers");
       let loadedWorkers: Worker[] = [];
@@ -897,11 +883,6 @@ export default function HomeScreen() {
       }
 
       setWorkers(loadedWorkers);
-
-      const activeWorkersList = loadedWorkers.filter((w) => w.active);
-      if (activeWorkersList.length > 0 && !selectedWorker) {
-        setSelectedWorker(activeWorkersList[0].name);
-      }
 
       // Load transactions
       const saved = await AsyncStorage.getItem("transactions");
@@ -939,7 +920,37 @@ export default function HomeScreen() {
       console.log(error);
     }
     setIsLoaded(true);
-  };
+  }, [initializeDefaultServices, initializeDefaultWorkers]);
+
+  useEffect(() => {
+    if (services.length > 0 && !selectedService) {
+      setSelectedService(services[0].name);
+      setAmount(services[0].price.toString());
+    }
+  }, [services, selectedService]);
+
+  useEffect(() => {
+    const firstActiveWorker = workers.find((worker) => worker.active);
+    if (firstActiveWorker && !selectedWorker) {
+      setSelectedWorker(firstActiveWorker.name);
+    }
+  }, [workers, selectedWorker]);
+
+  useEffect(() => {
+    if (authStatus !== "authenticated") {
+      return;
+    }
+
+    void loadAllData();
+
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void loadAllData();
+      }
+    });
+
+    return () => subscription.remove();
+  }, [authStatus, loadAllData]);
 
   const saveTransaction = async () => {
     const transactionAmount = parsePositiveAmount(amount);

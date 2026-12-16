@@ -15,6 +15,7 @@
 
     "android": {
       "package": "com.ganeshm31.pankajhairsalonsdk54",
+      "allowBackup": true,
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
 
@@ -42,7 +43,14 @@
             "backgroundColor": "#000000"
           }
         }
-      ]
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ],
+      "./plugins/with-android-backup-rules"
     ],
 
     "experiments": {

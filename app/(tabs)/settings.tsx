@@ -1,12 +1,13 @@
 import { Picker } from "@react-native-picker/picker";
-import React from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import React, { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { Colors } from "@/constants/theme";
 import { useLocalization } from "@/src/localization/languageContext";
 import { useAppTheme } from "@/src/theme/themeContext";
+import { useAuth } from "@/src/auth/authContext";
 
 const InfoRow = ({
   icon,
@@ -48,12 +49,29 @@ const SectionCard = ({
 export default function SettingsScreen() {
   const { t, languageOptions, language, setLanguage } = useLocalization();
   const { themeName, setTheme, resolvedTheme } = useAppTheme();
+  const { logout } = useAuth();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   const toneBackground =
     resolvedTheme === "light"
       ? Colors.light.background
       : Colors.dark.background;
   const tintBackground = `${Colors[resolvedTheme].tint}22`;
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+
+    setIsLoggingOut(true);
+    setLogoutError("");
+    try {
+      await logout();
+    } catch (error) {
+      console.error("Could not end the admin session", error);
+      setLogoutError(t("logoutFailed"));
+      setIsLoggingOut(false);
+    }
+  };
 
   return (
     <ThemedView style={styles.container}>
@@ -143,6 +161,49 @@ export default function SettingsScreen() {
               />
             </Picker>
           </View>
+        </View>
+
+        <View
+          style={[
+            styles.accountSection,
+            {
+              backgroundColor: Colors[resolvedTheme].card,
+              borderColor: Colors[resolvedTheme].border,
+            },
+          ]}
+        >
+          <ThemedText type="defaultSemiBold" style={styles.sectionTitle}>
+            {t("adminAccount")}
+          </ThemedText>
+          <ThemedText style={styles.demoAuthNotice}>
+            {t("demoAuthNotice")}
+          </ThemedText>
+          {logoutError ? (
+            <ThemedText
+              style={[
+                styles.logoutError,
+                { color: resolvedTheme === "dark" ? "#ff8a80" : "#b42318" },
+              ]}
+            >
+              {logoutError}
+            </ThemedText>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ busy: isLoggingOut, disabled: isLoggingOut }}
+            disabled={isLoggingOut}
+            onPress={handleLogout}
+            style={[
+              styles.logoutButton,
+              { backgroundColor: Colors[resolvedTheme].tint },
+              isLoggingOut && styles.logoutButtonDisabled,
+            ]}
+            testID="admin-logout-button"
+          >
+            <ThemedText style={styles.logoutButtonText}>
+              {isLoggingOut ? t("loggingOut") : t("logout")}
+            </ThemedText>
+          </Pressable>
         </View>
 
         <SectionCard style={{ borderColor: tintBackground }}>
@@ -307,6 +368,35 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 15,
+  },
+  accountSection: {
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+  },
+  demoAuthNotice: {
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  logoutError: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  logoutButton: {
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+  },
+  logoutButtonText: {
+    color: "#fff",
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  logoutButtonDisabled: {
+    opacity: 0.7,
   },
   pickerWrapper: {
     borderWidth: 1,
