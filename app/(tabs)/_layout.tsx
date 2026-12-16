@@ -1,6 +1,5 @@
 import { Tabs } from "expo-router";
 import React from "react";
-
 import { HapticTab } from "@/components/haptic-tab";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useLocalization } from "@/src/localization/languageContext";
@@ -36,6 +35,7 @@ export default function TabLayout() {
         name="explore"
         options={{
           title: t("exploreTab"),
+          href: null,
           tabBarIcon: ({ color }) => (
             <IconSymbol size={28} name="paperplane.fill" color={color} />
           ),

@@ -74,6 +74,24 @@ const en = {
   deactivate: "🔴 Deactivate",
   reactivate: "🟢 Reactivate",
   noSettlementsYet: "No settlements yet",
+  inactiveLabel: "Inactive",
+  todaySettlements: "Today's Settlements",
+  workerNameCannotBeEmpty: "Worker name cannot be empty",
+  duplicateWorkerError: "A worker with this name already exists",
+  workerAddedSuccess: "{{workerName}} added successfully",
+  cannotDeactivateTitle: "Cannot Deactivate",
+  cannotDeactivateLastWorker:
+    "At least one worker must remain active. Please add another worker before deactivating this one.",
+  workerHasTransactionsToday:
+    "{{workerName}} has transactions today. Please close the day first before deactivating.",
+  reactivateWorkerTitle: "Reactivate Worker",
+  reactivateWorkerConfirm: "Reactivate {{workerName}}?",
+  workerReactivated: "{{workerName}} has been reactivated",
+  workerNoTransactionsToday: "{{workerName}} has no transactions today.",
+  settleWorkerTitle: "Settle {{workerName}}",
+  settleWorkerDetails:
+    "{{breakdown}}\n\nTotal: ₹{{total}}\nShare: ₹{{share}}",
+  cannotDeleteTitle: "Cannot Delete",
 
   analyticsTitle: "📊 Analytics",
   thisWeekRevenue: "This Week — Revenue",
@@ -82,11 +100,22 @@ const en = {
   topService: "✂️ Top Service",
   last7Days: "Last 7 Days",
   noDataYet: "No data yet",
+  profit: "Profit",
+  overClosedDays: "Over {{days}} closed days",
+  earnedAmount: "₹{{amount}} earned",
 
   reportsTitle: "📁 Reports",
   totalClosedDays: "Total Closed Days",
   totalRevenue: "Total Revenue",
   totalExpenses: "Total Expenses",
+  filterReportsByDate: "Filter reports by date",
+  fromDate: "From",
+  toDate: "To",
+  dateFormatPlaceholder: "YYYY-MM-DD",
+  clearDateFilter: "Clear date filter",
+  invalidDateRange:
+    "Enter valid dates (YYYY-MM-DD) and make sure From is not after To.",
+  noReportsInDateRange: "No reports found for this date range.",
   dailyBusinessReport: "Daily Business Report",
   reportDate: "Report Date",
   reportGeneratedOn: "Generated on",
@@ -103,10 +132,18 @@ const en = {
   note: "Note",
   serviceBreakdown: "Service Breakdown",
   serviceCount: "Times",
+  workDone: "Work",
+  shareLabel: "Share",
+  expenseAndProfit: "Expenses & Profit",
+  expenseBreakdown: "Expense Breakdown:",
+  backToReports: "← Back to Reports",
   noReportRows: "No entries recorded",
   downloadReportPdf: "Download Report as PDF",
+  selectPdfLanguage: "Choose PDF language",
   generatingPdf: "Generating PDF...",
   pdfGenerationFailed: "Could not generate or save the PDF. Please try again.",
+  pdfOpenFailed:
+    "The PDF was saved, but no app could open or share it. Install a PDF viewer or check app permissions, then try again.",
   noReportsYet: "No reports yet. Close a day to generate one.",
   closedAt: "Closed at",
   deleteReportTitle: "Delete Report",
@@ -117,6 +154,7 @@ const en = {
   confirm: "Confirm",
 
   editService: "✏️ Edit Service",
+  serviceManagement: "✂️ Service Management",
   addNewService: "➕ Add New Service",
   serviceName: "Service Name",
   price: "Price (₹)",
@@ -125,6 +163,8 @@ const en = {
   serviceNameCannotBeEmpty: "Service name cannot be empty",
   priceMustBeValid: "Price must be greater than 0",
   error: "Error",
+  saveFailed:
+    "Your changes couldn't be saved. Check available device storage and try again.",
   success: "Success",
   duplicateServiceError: "A service with this name already exists",
   serviceAddedSuccess: "{{serviceName}} added successfully",
@@ -136,6 +176,13 @@ const en = {
   deleteServiceHistoricalWarning:
     "This service appears in historical reports. Deleting it will not affect existing reports, but it will be removed from future transactions.",
   serviceDeletedSuccess: "{{serviceName}} deleted successfully",
+  defaultServiceHairCut: "Hair Cut",
+  defaultServiceBeard: "Beard",
+  defaultServiceFacial: "Facial",
+  defaultServiceBleach: "Bleach",
+  defaultServiceHairTreatment: "Hair Treatment",
+  defaultServiceHairColor: "Hair Color",
+  defaultServiceHeadMassage: "Head Massage",
 
   deactivateWorkerTitle: "Deactivate Worker",
   deactivateWorkerConfirm:
@@ -180,6 +227,9 @@ const en = {
   loading: "Loading...",
   placeholderServiceName: "e.g. Hair Spa",
   placeholderPrice: "e.g. 800",
+  todayLabel: "Today",
+  placeholderExpenseAmount: "e.g. 500",
+  placeholderExpenseNote: "e.g. Hair Wax Purchase",
   startNewDay: "🌅 Start New Day",
   saved: "Saved",
   expense: "Expense",
@@ -192,25 +242,6 @@ const en = {
   expenseCategoryInternet: "Internet",
   expenseCategoryTeaSnacks: "Tea & Snacks",
   expenseCategoryOther: "Other",
-  expenseCategories: [
-    "Rent",
-    "Electricity",
-    "Products",
-    "Salary",
-    "Maintenance",
-    "Water",
-    "Internet",
-    "Tea & Snacks",
-    "Other",
-  ],
-  homeBottomTabs: [
-    { key: "home", label: "🏠 Home" },
-    { key: "workers", label: "👨 Workers" },
-    { key: "services", label: "✂️ Services" },
-    { key: "reports", label: "📁 Reports" },
-    { key: "analytics", label: "📊 Stats" },
-    { key: "expenses", label: "💰 Expenses" },
-  ],
   languageSwitcher: "Language",
   switchToEnglish: "Switch to English",
   switchToMarathi: "Switch to Marathi",
@@ -248,6 +279,27 @@ const en = {
   footerCraftedFor: "Crafted for Salon Professionals",
   footerCopyright: "© 2026 Ganesh Mulage",
   footerAllRights: "All Rights Reserved.",
+  exploreDescription: "This app includes example code to help you get started.",
+  exploreRoutingTitle: "File-based routing",
+  exploreRoutingScreens:
+    "This app has two screens: app/(tabs)/index.tsx and app/(tabs)/explore.tsx",
+  exploreRoutingLayout:
+    "The layout file in app/(tabs)/_layout.tsx sets up the tab navigator.",
+  learnMore: "Learn more",
+  explorePlatformTitle: "Android, iOS, and web support",
+  explorePlatformDescription:
+    "You can open this project on Android, iOS, and the web. To open the web version, press w in the terminal running this project.",
+  exploreImagesTitle: "Images",
+  exploreImagesDescription:
+    "For static images, use the @2x and @3x suffixes to provide files for different screen densities.",
+  exploreThemeTitle: "Light and dark mode components",
+  exploreThemeDescription:
+    "This template has light and dark mode support. The useColorScheme() hook lets you inspect the user's current color scheme, so you can adjust UI colors accordingly.",
+  exploreAnimationsTitle: "Animations",
+  exploreAnimationsDescription:
+    "This template includes an example of an animated component. The components/HelloWave.tsx component uses the react-native-reanimated library to create a waving hand animation.",
+  exploreParallaxDescription:
+    "The components/ParallaxScrollView.tsx component provides a parallax effect for the header image.",
 };
 
 export default en;

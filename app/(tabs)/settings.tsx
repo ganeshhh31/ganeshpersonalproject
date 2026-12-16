@@ -67,10 +67,23 @@ export default function SettingsScreen() {
             {t("languageLabel")}
           </ThemedText>
           <View
-            style={[styles.pickerWrapper, { backgroundColor: toneBackground }]}
+            style={[
+              styles.pickerWrapper,
+              {
+                backgroundColor: toneBackground,
+                borderColor: Colors[resolvedTheme].border,
+              },
+            ]}
           >
             <Picker
+              testID="settings-language-picker"
               selectedValue={language}
+              style={{
+                color: Colors[resolvedTheme].text,
+                backgroundColor: toneBackground,
+                height: 48,
+              }}
+              dropdownIconColor={Colors[resolvedTheme].icon}
               onValueChange={(value) => setLanguage(value)}
             >
               {languageOptions.map((option) => (
@@ -78,6 +91,8 @@ export default function SettingsScreen() {
                   key={option.key}
                   label={option.label}
                   value={option.key}
+                  color={Colors[resolvedTheme].text}
+                  style={{ backgroundColor: toneBackground }}
                 />
               ))}
             </Picker>
@@ -89,15 +104,43 @@ export default function SettingsScreen() {
             {t("themeLabel")}
           </ThemedText>
           <View
-            style={[styles.pickerWrapper, { backgroundColor: toneBackground }]}
+            style={[
+              styles.pickerWrapper,
+              {
+                backgroundColor: toneBackground,
+                borderColor: Colors[resolvedTheme].border,
+              },
+            ]}
           >
             <Picker
+              testID="settings-theme-picker"
               selectedValue={themeName}
+              style={{
+                color: Colors[resolvedTheme].text,
+                backgroundColor: toneBackground,
+                height: 48,
+              }}
+              dropdownIconColor={Colors[resolvedTheme].icon}
               onValueChange={(value) => setTheme(value)}
             >
-              <Picker.Item label={t("themeSystem")} value="system" />
-              <Picker.Item label={t("themeLight")} value="light" />
-              <Picker.Item label={t("themeDark")} value="dark" />
+              <Picker.Item
+                label={t("themeSystem")}
+                value="system"
+                color={Colors[resolvedTheme].text}
+                style={{ backgroundColor: toneBackground }}
+              />
+              <Picker.Item
+                label={t("themeLight")}
+                value="light"
+                color={Colors[resolvedTheme].text}
+                style={{ backgroundColor: toneBackground }}
+              />
+              <Picker.Item
+                label={t("themeDark")}
+                value="dark"
+                color={Colors[resolvedTheme].text}
+                style={{ backgroundColor: toneBackground }}
+              />
             </Picker>
           </View>
         </View>
@@ -269,6 +312,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(0,0,0,0.12)",
     borderRadius: 14,
+    minHeight: 48,
     overflow: "hidden",
   },
   card: {

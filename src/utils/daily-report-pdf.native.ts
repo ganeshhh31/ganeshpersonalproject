@@ -19,7 +19,7 @@ export async function downloadDailyReportPdf(
   const html = buildDailyReportPdfHtml(
     report,
     labels,
-    new Date().toLocaleDateString(),
+    new Date().toLocaleDateString(labels.locale),
   );
   const { uri: temporaryUri } = await Print.printToFileAsync({ html });
   const documentsDirectory = FileSystem.documentDirectory;

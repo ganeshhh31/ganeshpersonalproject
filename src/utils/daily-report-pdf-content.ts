@@ -24,6 +24,7 @@ export type DailyReportPdfRecord = {
 };
 
 export type DailyReportPdfLabels = {
+  locale: "en-IN" | "mr-IN";
   projectName: string;
   salonName: string;
   dailyBusinessReport: string;
@@ -71,22 +72,33 @@ const formatAmount = (value: number | string | undefined) =>
 
 const dateIsValid = (date: Date) => !Number.isNaN(date.getTime());
 
-const resolveReportDate = (report: DailyReportPdfRecord) => {
+export const tryResolveReportDate = (
+  report: DailyReportPdfRecord,
+): Date | null => {
   if (report.dateISO) {
     const isoDate = new Date(report.dateISO);
     if (dateIsValid(isoDate)) return isoDate;
   }
 
   const displayDate = report.date?.trim();
-  if (!displayDate) {
-    throw new Error("The selected report does not contain a date.");
-  }
+  if (!displayDate) return null;
 
   const isoMatch = displayDate.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (isoMatch) {
     const [, year, month, day] = isoMatch;
-    const parsedDate = new Date(Number(year), Number(month) - 1, Number(day));
-    if (dateIsValid(parsedDate)) return parsedDate;
+    const numericYear = Number(year);
+    const numericMonth = Number(month);
+    const numericDay = Number(day);
+    const parsedDate = new Date(numericYear, numericMonth - 1, numericDay);
+    if (
+      dateIsValid(parsedDate) &&
+      parsedDate.getFullYear() === numericYear &&
+      parsedDate.getMonth() === numericMonth - 1 &&
+      parsedDate.getDate() === numericDay
+    ) {
+      return parsedDate;
+    }
+    return null;
   }
 
   const numericParts = displayDate.match(/\d+/g);
@@ -123,7 +135,30 @@ const resolveReportDate = (report: DailyReportPdfRecord) => {
   const parsedDisplayDate = new Date(displayDate);
   if (dateIsValid(parsedDisplayDate)) return parsedDisplayDate;
 
+  return null;
+};
+
+const resolveReportDate = (report: DailyReportPdfRecord) => {
+  const parsedDate = tryResolveReportDate(report);
+  if (parsedDate) return parsedDate;
+  if (!report.dateISO && !report.date?.trim()) {
+    throw new Error("The selected report does not contain a date.");
+  }
   throw new Error("The selected report date could not be read.");
+};
+
+const formatClosedAt = (report: DailyReportPdfRecord, locale: string) => {
+  if (report.dateISO) {
+    const closedDate = new Date(report.dateISO);
+    if (dateIsValid(closedDate)) {
+      return closedDate.toLocaleTimeString(locale, {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+    }
+  }
+
+  return report.closedAt ?? "";
 };
 
 export const getDailyReportFilename = (report: DailyReportPdfRecord) => {
@@ -324,9 +359,11 @@ export const buildDailyReportPdfMarkup = (
     );
   }
 
-  const reportDate = escapeValue(report.date);
+  const reportDate = escapeValue(
+    resolveReportDate(report).toLocaleDateString(labels.locale),
+  );
   const closeTime = report.closedAt
-    ? `<p><strong>${escapeValue(labels.closedAt)}:</strong> ${escapeValue(report.closedAt)}</p>`
+    ? `<p><strong>${escapeValue(labels.closedAt)}:</strong> ${escapeValue(formatClosedAt(report, labels.locale))}</p>`
     : "";
 
   return `
@@ -406,7 +443,7 @@ export const buildDailyReportPdfHtml = (
   labels: DailyReportPdfLabels,
   generatedOn: string,
 ) => `<!doctype html>
-<html>
+<html lang="${escapeValue(labels.locale)}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

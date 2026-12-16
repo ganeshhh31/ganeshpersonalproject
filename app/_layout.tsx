@@ -2,7 +2,10 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import "react-native-reanimated";
 
-import { LocalizationProvider } from "@/src/localization/languageContext";
+import {
+  LocalizationProvider,
+  useLocalization,
+} from "@/src/localization/languageContext";
 import { AppThemeProvider, useAppTheme } from "@/src/theme/themeContext";
 
 export const unstable_settings = {
@@ -11,6 +14,7 @@ export const unstable_settings = {
 
 function AppShell() {
   const { resolvedTheme } = useAppTheme();
+  const { t } = useLocalization();
 
   return (
     <>
@@ -18,7 +22,7 @@ function AppShell() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="modal"
-          options={{ presentation: "modal", title: "Modal" }}
+          options={{ presentation: "modal", title: t("modalTitle") }}
         />
       </Stack>
       <StatusBar style={resolvedTheme === "dark" ? "light" : "dark"} />

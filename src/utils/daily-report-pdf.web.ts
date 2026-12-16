@@ -17,7 +17,7 @@ export async function downloadDailyReportPdf(
   }
 
   const filename = getDailyReportFilename(report);
-  const generatedOn = new Date().toLocaleDateString();
+  const generatedOn = new Date().toLocaleDateString(labels.locale);
   const wrapper = document.createElement("div");
   wrapper.setAttribute("aria-hidden", "true");
   Object.assign(wrapper.style, {

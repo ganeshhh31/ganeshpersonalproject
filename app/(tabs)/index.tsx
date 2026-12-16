@@ -1,4 +1,12 @@
 import { useLocalization } from "@/src/localization/languageContext";
+import {
+  localizeBuiltInExpenseCategory,
+  localizeBuiltInServiceName,
+} from "@/src/localization";
+import {
+  getDailyReportPdfLabels,
+  type DailyReportPdfLanguage,
+} from "@/src/localization/pdf";
 import { useAppTheme } from "@/src/theme/themeContext";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
@@ -11,12 +19,13 @@ import {
   Modal,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
+import { ThemedText as Text } from "@/components/themed-text";
 import { downloadDailyReportPdf } from "@/src/utils/daily-report-pdf";
+import { tryResolveReportDate } from "@/src/utils/daily-report-pdf-content";
 
 // Worker type definition
 interface Worker {
@@ -32,6 +41,50 @@ interface Service {
   price: number;
 }
 
+const PDF_LANGUAGE_OPTIONS: {
+  language: DailyReportPdfLanguage;
+  label: string;
+}[] = [
+  { language: "en", label: "English" },
+  { language: "mr", label: "मराठी" },
+];
+
+const isValidDateRangeValue = (value: string) => {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1000) return false;
+
+  const date = new Date(year, month - 1, day);
+  return (
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+};
+
+const formatLocalDateKey = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+const parsePositiveAmount = (value: string): number | null => {
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount > 0 ? amount : null;
+};
+
+const getProfitPalette = (profit: number, isDark: boolean) =>
+  profit >= 0
+    ? {
+        background: isDark ? "#183b27" : "#e8f5e9",
+        amount: isDark ? "#81c784" : "#2e7d32",
+      }
+    : {
+        background: isDark ? "#4a2022" : "#fdecea",
+        amount: isDark ? "#ff8a80" : "#c62828",
+      };
+
 // Service Modal Component - MOVED OUTSIDE to prevent re-renders
 const ServiceModalComponent = ({
   visible,
@@ -44,7 +97,7 @@ const ServiceModalComponent = ({
   onSave: (name: string, price: number) => void;
   editingService: Service | null;
 }) => {
-  const { t } = useLocalization();
+  const { t, language } = useLocalization();
   const { colors } = useAppTheme();
   const [serviceFormName, setServiceFormName] = useState("");
   const [serviceFormPrice, setServiceFormPrice] = useState("");
@@ -53,26 +106,35 @@ const ServiceModalComponent = ({
   React.useEffect(() => {
     if (visible) {
       if (editingService) {
-        setServiceFormName(editingService.name);
+        setServiceFormName(
+          localizeBuiltInServiceName(editingService.name, language),
+        );
         setServiceFormPrice(editingService.price.toString());
       } else {
         setServiceFormName("");
         setServiceFormPrice("");
       }
     }
-  }, [visible, editingService]);
+  }, [visible, editingService, language]);
 
   const handleSave = () => {
-    const price = parseFloat(serviceFormPrice);
+    const price = parsePositiveAmount(serviceFormPrice);
     if (!serviceFormName.trim()) {
       Alert.alert(t("error"), t("serviceNameCannotBeEmpty"));
       return;
     }
-    if (isNaN(price) || price <= 0) {
+    if (price === null) {
       Alert.alert(t("error"), t("priceMustBeValid"));
       return;
     }
-    onSave(serviceFormName.trim(), price);
+    const enteredName = serviceFormName.trim();
+    const originalName =
+      editingService &&
+      enteredName ===
+        localizeBuiltInServiceName(editingService.name, language)
+        ? editingService.name
+        : enteredName;
+    onSave(originalName, price);
     setServiceFormName("");
     setServiceFormPrice("");
   };
@@ -142,7 +204,7 @@ const ServiceModalComponent = ({
               style={[styles.modalButton, styles.cancelButton]}
               onPress={onClose}
             >
-              <Text style={styles.buttonText}>Cancel</Text>
+              <Text style={styles.buttonText}>{t("cancel")}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.modalButton, styles.saveButton]}
@@ -258,6 +320,7 @@ const SummaryCard = React.memo(
     );
   },
 );
+SummaryCard.displayName = "SummaryCard";
 
 const WorkerEarningsSection = React.memo(
   ({
@@ -314,10 +377,12 @@ const WorkerEarningsSection = React.memo(
     );
   },
 );
+WorkerEarningsSection.displayName = "WorkerEarningsSection";
 
 const TransactionCard = React.memo(
   ({ transaction }: { transaction: Transaction }) => {
     const { colors } = useAppTheme();
+    const { language, t } = useLocalization();
     return (
       <View
         style={[
@@ -336,20 +401,25 @@ const TransactionCard = React.memo(
           {transaction.worker}
         </Text>
         <Text style={[styles.transactionService, { color: colors.text }]}>
-          {transaction.service}
+          {localizeBuiltInServiceName(transaction.service, language)}
         </Text>
         <View style={styles.transactionMetaRow}>
           <Text style={[styles.transactionAmount, { color: colors.tint }]}>
             ₹{transaction.amount}
           </Text>
           <Text style={[styles.transactionMode, { color: colors.icon }]}>
-            {transaction.paymentMode}
+            {transaction.paymentMode === "Cash"
+              ? t("cashLabel")
+              : transaction.paymentMode === "UPI"
+                ? t("upiLabel")
+                : transaction.paymentMode}
           </Text>
         </View>
       </View>
     );
   },
 );
+TransactionCard.displayName = "TransactionCard";
 
 const RecentTransactionsSection = React.memo(
   ({
@@ -369,7 +439,7 @@ const RecentTransactionsSection = React.memo(
           {t("recentTransactions")}
         </Text>
         {transactions.length === 0 ? (
-          <Text style={styles.emptyStateText}>
+          <Text style={[styles.emptyStateText, { color: colors.icon }]}>
             {t("noTransactionsYetToday")}
           </Text>
         ) : (
@@ -393,6 +463,7 @@ const RecentTransactionsSection = React.memo(
     );
   },
 );
+RecentTransactionsSection.displayName = "RecentTransactionsSection";
 
 export default function HomeScreen() {
   // V8.6 - Dynamic services
@@ -404,8 +475,8 @@ export default function HomeScreen() {
   const [serviceModalVisible, setServiceModalVisible] = useState(false);
   const [editingService, setEditingService] = useState<Service | null>(null);
 
-  const { t } = useLocalization();
-  const { colors } = useAppTheme();
+  const { t, language } = useLocalization();
+  const { colors, isDark } = useAppTheme();
 
   const expenseCategoryKeys = [
     "expenseCategoryRent",
@@ -436,7 +507,11 @@ export default function HomeScreen() {
   const [dayClosed, setDayClosed] = useState(false);
   const [reports, setReports] = useState<any[]>([]);
   const [selectedReport, setSelectedReport] = useState<any>(null);
+  const [reportDateFrom, setReportDateFrom] = useState("");
+  const [reportDateTo, setReportDateTo] = useState("");
   const [isExportingReport, setIsExportingReport] = useState(false);
+  const [isPdfLanguageDialogVisible, setIsPdfLanguageDialogVisible] =
+    useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
   // V8.5 - Dynamic workers
@@ -486,7 +561,7 @@ export default function HomeScreen() {
     );
 
     if (nameExists) {
-      Alert.alert("Error", "A service with this name already exists");
+      Alert.alert(t("error"), t("duplicateServiceError"));
       return;
     }
 
@@ -499,7 +574,12 @@ export default function HomeScreen() {
     const updatedServices = [...services, newService];
     setServices(updatedServices);
     await AsyncStorage.setItem("services", JSON.stringify(updatedServices));
-    Alert.alert("Success", `${newService.name} added successfully`);
+    Alert.alert(
+      t("success"),
+      t("serviceAddedSuccess", {
+        serviceName: localizeBuiltInServiceName(newService.name, language),
+      }),
+    );
   };
 
   // V8.6 - Edit service
@@ -514,7 +594,7 @@ export default function HomeScreen() {
     );
 
     if (nameExists) {
-      Alert.alert("Error", "A service with this name already exists");
+      Alert.alert(t("error"), t("duplicateServiceError"));
       return;
     }
 
@@ -531,7 +611,12 @@ export default function HomeScreen() {
       setAmount(price.toString());
     }
 
-    Alert.alert("Success", `${name} updated successfully`);
+    Alert.alert(
+      t("success"),
+      t("serviceUpdatedSuccess", {
+        serviceName: localizeBuiltInServiceName(name, language),
+      }),
+    );
   };
 
   // V8.6 - Delete service with last service protection
@@ -539,8 +624,8 @@ export default function HomeScreen() {
     // Prevent deleting last service
     if (services.length === 1) {
       Alert.alert(
-        "Cannot Delete",
-        "At least one service must remain. Add a new service before deleting this one.",
+        t("cannotDeleteTitle"),
+        t("cannotDeleteLastService"),
       );
       return;
     }
@@ -550,15 +635,21 @@ export default function HomeScreen() {
       report.serviceReport?.some((s: any) => s.service === serviceName),
     );
 
-    let warningMessage = `Delete ${serviceName}?`;
+    const localizedServiceName = localizeBuiltInServiceName(
+      serviceName,
+      language,
+    );
+    let warningMessage = t("deleteServiceWarning", {
+      serviceName: localizedServiceName,
+    });
     if (serviceInReports) {
-      warningMessage += `\n\n⚠️ This service appears in historical reports. Deleting it will not affect existing reports, but it will be removed from future transactions.`;
+      warningMessage += `\n\n⚠️ ${t("deleteServiceHistoricalWarning")}`;
     }
 
-    Alert.alert("Delete Service", warningMessage, [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("deleteService"), warningMessage, [
+      { text: t("cancel"), style: "cancel" },
       {
-        text: "Delete",
+        text: t("deleteLabel"),
         style: "destructive",
         onPress: async () => {
           const updatedServices = services.filter((s) => s.id !== serviceId);
@@ -581,7 +672,10 @@ export default function HomeScreen() {
             }
           }
 
-          Alert.alert("Success", `${serviceName} deleted successfully`);
+          Alert.alert(
+            t("success"),
+            t("serviceDeletedSuccess", { serviceName: localizedServiceName }),
+          );
         },
       },
     ]);
@@ -630,7 +724,7 @@ export default function HomeScreen() {
   // V8.5 - Add new worker
   const addWorker = async () => {
     if (!newWorkerName.trim()) {
-      Alert.alert("Error", "Worker name cannot be empty");
+      Alert.alert(t("error"), t("workerNameCannotBeEmpty"));
       return;
     }
 
@@ -639,7 +733,7 @@ export default function HomeScreen() {
     );
 
     if (nameExists) {
-      Alert.alert("Error", "A worker with this name already exists");
+      Alert.alert(t("error"), t("duplicateWorkerError"));
       return;
     }
 
@@ -654,7 +748,10 @@ export default function HomeScreen() {
     await AsyncStorage.setItem("workers", JSON.stringify(updatedWorkers));
 
     setNewWorkerName("");
-    Alert.alert("Success", `${newWorker.name} added successfully`);
+    Alert.alert(
+      t("success"),
+      t("workerAddedSuccess", { workerName: newWorker.name }),
+    );
   };
 
   // V8.5 - Deactivate worker
@@ -663,8 +760,8 @@ export default function HomeScreen() {
 
     if (activeCount === 1 && workers.find((w) => w.id === workerId)?.active) {
       Alert.alert(
-        "Cannot Deactivate",
-        "At least one worker must remain active. Please add another worker before deactivating this one.",
+        t("cannotDeactivateTitle"),
+        t("cannotDeactivateLastWorker"),
       );
       return;
     }
@@ -672,19 +769,19 @@ export default function HomeScreen() {
     const hasTransactions = transactions.some((t) => t.worker === workerName);
     if (hasTransactions) {
       Alert.alert(
-        "Cannot Deactivate",
-        `${workerName} has transactions today. Please close the day first before deactivating.`,
+        t("cannotDeactivateTitle"),
+        t("workerHasTransactionsToday", { workerName }),
       );
       return;
     }
 
     Alert.alert(
-      "Deactivate Worker",
-      `Are you sure you want to deactivate ${workerName}?`,
+      t("deactivateWorkerTitle"),
+      t("deactivateWorkerConfirm", { workerName }),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("cancel"), style: "cancel" },
         {
-          text: "Deactivate",
+          text: t("deactivate"),
           style: "destructive",
           onPress: async () => {
             const updatedWorkers = workers.map((w) =>
@@ -703,7 +800,10 @@ export default function HomeScreen() {
               );
             }
 
-            Alert.alert("Success", `${workerName} has been deactivated`);
+            Alert.alert(
+              t("success"),
+              t("workerDeactivated", { workerName }),
+            );
           },
         },
       ],
@@ -712,20 +812,30 @@ export default function HomeScreen() {
 
   // V8.5 - Reactivate worker
   const reactivateWorker = async (workerId: string, workerName: string) => {
-    Alert.alert("Reactivate Worker", `Reactivate ${workerName}?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Reactivate",
-        onPress: async () => {
-          const updatedWorkers = workers.map((w) =>
-            w.id === workerId ? { ...w, active: true } : w,
-          );
-          setWorkers(updatedWorkers);
-          await AsyncStorage.setItem("workers", JSON.stringify(updatedWorkers));
-          Alert.alert("Success", `${workerName} has been reactivated`);
+    Alert.alert(
+      t("reactivateWorkerTitle"),
+      t("reactivateWorkerConfirm", { workerName }),
+      [
+        { text: t("cancel"), style: "cancel" },
+        {
+          text: t("reactivate"),
+          onPress: async () => {
+            const updatedWorkers = workers.map((w) =>
+              w.id === workerId ? { ...w, active: true } : w,
+            );
+            setWorkers(updatedWorkers);
+            await AsyncStorage.setItem(
+              "workers",
+              JSON.stringify(updatedWorkers),
+            );
+            Alert.alert(
+              t("success"),
+              t("workerReactivated", { workerName }),
+            );
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   const loadAllData = async () => {
@@ -832,11 +942,11 @@ export default function HomeScreen() {
   };
 
   const saveTransaction = async () => {
-    // CRITICAL FIX: Validate amount before saving
-    if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
+    const transactionAmount = parsePositiveAmount(amount);
+    if (transactionAmount === null) {
       Alert.alert(
-        "Invalid Amount",
-        "Please enter a valid amount greater than 0",
+        t("invalidAmountTitle"),
+        t("invalidAmountMessage"),
       );
       return;
     }
@@ -846,7 +956,7 @@ export default function HomeScreen() {
       id: now.getTime(),
       worker: selectedWorker,
       service: selectedService,
-      amount: Number(amount),
+      amount: transactionAmount,
       paymentMode,
       date: now.toLocaleDateString(),
       time: now.toLocaleTimeString([], {
@@ -857,21 +967,22 @@ export default function HomeScreen() {
     };
 
     const updatedTransactions = [newTransaction, ...transactions];
-    setTransactions(updatedTransactions);
-
-    const updatedTotal = totalCollection + Number(amount);
-    setTotalCollection(updatedTotal);
-    if (paymentMode === "Cash") setCashTotal(cashTotal + Number(amount));
-    if (paymentMode === "UPI") setUpiTotal(upiTotal + Number(amount));
-
     try {
       await AsyncStorage.setItem(
         "transactions",
         JSON.stringify(updatedTransactions),
       );
     } catch (error) {
-      console.log(error);
+      console.error("Failed to save transaction", error);
+      Alert.alert(t("error"), t("saveFailed"));
+      return;
     }
+
+    setTransactions(updatedTransactions);
+    const updatedTotal = totalCollection + transactionAmount;
+    setTotalCollection(updatedTotal);
+    if (paymentMode === "Cash") setCashTotal(cashTotal + transactionAmount);
+    if (paymentMode === "UPI") setUpiTotal(upiTotal + transactionAmount);
 
     const activeWorkersList = workers.filter((w) => w.active);
     setSelectedWorker(
@@ -887,15 +998,16 @@ export default function HomeScreen() {
 
   // V8 — Save Expense
   const saveExpense = async () => {
-    if (!expenseAmount || Number(expenseAmount) <= 0) {
-      Alert.alert("Invalid Amount", "Please enter a valid expense amount.");
+    const numericAmount = parsePositiveAmount(expenseAmount);
+    if (numericAmount === null) {
+      Alert.alert(t("invalidAmountTitle"), t("invalidExpenseAmount"));
       return;
     }
 
     const now = new Date();
     const newExpense = {
       id: Date.now(),
-      amount: Number(expenseAmount),
+      amount: numericAmount,
       category: expenseCategory,
       note: expenseNote.trim(),
       date: now.toLocaleDateString(),
@@ -908,38 +1020,48 @@ export default function HomeScreen() {
     };
 
     const updatedExpenses = [newExpense, ...expenses];
-    setExpenses(updatedExpenses);
-
     try {
       await AsyncStorage.setItem("expenses", JSON.stringify(updatedExpenses));
     } catch (error) {
-      console.log(error);
+      console.error("Failed to save expense", error);
+      Alert.alert(t("error"), t("saveFailed"));
+      return;
     }
 
+    setExpenses(updatedExpenses);
     setExpenseAmount("");
     setExpenseCategory("Rent");
     setExpenseNote("");
 
     Alert.alert(
-      "Saved",
-      `Expense of ₹${newExpense.amount} (${newExpense.category}) saved ✅`,
+      t("saved"),
+      t("expenseSavedSuccess", {
+        amount: newExpense.amount,
+        category: localizeBuiltInExpenseCategory(newExpense.category, language),
+      }),
     );
   };
 
   // V8 — Delete Expense
   const deleteExpense = async (id: number) => {
     Alert.alert(
-      "Delete Expense",
-      "Are you sure you want to delete this expense?",
+      t("deleteExpense"),
+      t("deleteExpenseConfirm"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("cancel"), style: "cancel" },
         {
-          text: "Delete",
+          text: t("deleteLabel"),
           style: "destructive",
           onPress: async () => {
             const updated = expenses.filter((e) => e.id !== id);
+            try {
+              await AsyncStorage.setItem("expenses", JSON.stringify(updated));
+            } catch (error) {
+              console.error("Failed to delete expense", error);
+              Alert.alert(t("error"), t("saveFailed"));
+              return;
+            }
             setExpenses(updated);
-            await AsyncStorage.setItem("expenses", JSON.stringify(updated));
           },
         },
       ],
@@ -984,8 +1106,8 @@ export default function HomeScreen() {
   const closeDay = () => {
     if (totalCollection === 0) {
       Alert.alert(
-        "No Transactions",
-        "Add at least one transaction before closing the day.",
+        t("noTransactions"),
+        t("noTransactionsBeforeClosing"),
       );
       return;
     }
@@ -994,12 +1116,18 @@ export default function HomeScreen() {
     const todayProfit = totalCollection - todayExpenseTotal;
 
     Alert.alert(
-      "Close Day",
-      `Revenue: ₹${totalCollection}\nExpenses: ₹${todayExpenseTotal}\nProfit: ₹${todayProfit}\n\nCash: ₹${cashTotal}  UPI: ₹${upiTotal}\n\nClose the day?`,
+      t("closeDay"),
+      t("closeDayConfirm", {
+        totalCollection,
+        todayExpenseTotal,
+        todayProfit,
+        cashTotal,
+        upiTotal,
+      }),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("cancel"), style: "cancel" },
         {
-          text: "Close Day",
+          text: t("closeDay"),
           onPress: async () => {
             // FIX: Only include active workers in reports
             const workerReport = workers
@@ -1064,45 +1192,46 @@ export default function HomeScreen() {
     setDayClosed(false);
   };
 
-  const downloadSelectedReport = async () => {
+  const downloadSelectedReport = async (language: DailyReportPdfLanguage) => {
     if (!selectedReport || isExportingReport) return;
 
+    setIsPdfLanguageDialogVisible(false);
     setIsExportingReport(true);
     try {
-      await downloadDailyReportPdf(selectedReport, {
-        projectName: t("projectTitle"),
-        salonName: t("salonTitle"),
-        dailyBusinessReport: t("dailyBusinessReport"),
-        reportDate: t("reportDate"),
-        generatedOn: t("reportGeneratedOn"),
-        financialSummary: t("financialSummary"),
-        totalRevenue: t("totalRevenue"),
-        totalExpenditure: t("totalExpenditure"),
-        netProfit: t("netProfit"),
-        revenueDetails: t("revenueDetails"),
-        totalCollection: t("totalCollection"),
-        cashCollection: t("cashCollection"),
-        upiCollection: t("upiCollection"),
-        workerEarnings: t("workerEarnings"),
-        workerName: t("worker"),
-        individualCollection: t("individualCollection"),
-        earningsShare: t("earningsShare"),
-        expenseDetails: t("expenseDetails"),
-        category: t("category"),
-        note: t("note"),
-        amount: t("amount"),
-        serviceBreakdown: t("serviceBreakdown"),
-        serviceName: t("service"),
-        serviceCount: t("serviceCount"),
-        closedAt: t("closedAt"),
-        noReportRows: t("noReportRows"),
-      });
+      const reportForPdf = {
+        ...selectedReport,
+        serviceReport: selectedReport.serviceReport?.map((item: any) => ({
+          ...item,
+          service: localizeBuiltInServiceName(item.service, language),
+        })),
+        expenses: selectedReport.expenses?.map((expense: any) => ({
+          ...expense,
+          category: localizeBuiltInExpenseCategory(
+            expense.category,
+            language,
+          ),
+        })),
+      };
+      await downloadDailyReportPdf(
+        reportForPdf,
+        getDailyReportPdfLabels(language),
+      );
     } catch (error) {
       console.error("Failed to generate or save the selected daily report", error);
-      Alert.alert(t("error"), t("pdfGenerationFailed"));
+      Alert.alert(
+        t("error"),
+        error instanceof Error && error.name === "DailyReportPdfOpenError"
+          ? t("pdfOpenFailed")
+          : t("pdfGenerationFailed"),
+      );
     } finally {
       setIsExportingReport(false);
     }
+  };
+
+  const choosePdfLanguage = () => {
+    if (!selectedReport || isExportingReport) return;
+    setIsPdfLanguageDialogVisible(true);
   };
 
   const activeWorkerObjects = useMemo(
@@ -1113,6 +1242,31 @@ export default function HomeScreen() {
     () => activeWorkerObjects.map((w) => w.name),
     [activeWorkerObjects],
   );
+  const isReportDateRangeInvalid =
+    (reportDateFrom !== "" && !isValidDateRangeValue(reportDateFrom)) ||
+    (reportDateTo !== "" && !isValidDateRangeValue(reportDateTo)) ||
+    (reportDateFrom !== "" &&
+      reportDateTo !== "" &&
+      reportDateFrom > reportDateTo);
+  const filteredReports = useMemo(
+    () =>
+      reports
+        .map((report, index) => ({ report, index }))
+        .filter(({ report }) => {
+          if (isReportDateRangeInvalid) return false;
+          if (!reportDateFrom && !reportDateTo) return true;
+
+          const reportDate = tryResolveReportDate(report);
+          if (!reportDate) return false;
+          const reportDateKey = formatLocalDateKey(reportDate);
+
+          return (
+            (!reportDateFrom || reportDateKey >= reportDateFrom) &&
+            (!reportDateTo || reportDateKey <= reportDateTo)
+          );
+        }),
+    [reports, reportDateFrom, reportDateTo, isReportDateRangeInvalid],
+  );
 
   const todayTransactions = useMemo(
     () => transactions.filter(isTodayTransaction).sort((a, b) => b.id - a.id),
@@ -1120,10 +1274,6 @@ export default function HomeScreen() {
   );
   const visibleTransactions = useMemo(
     () => todayTransactions.slice(0, 10),
-    [todayTransactions],
-  );
-  const latestTransaction = useMemo(
-    () => (todayTransactions.length > 0 ? todayTransactions[0] : null),
     [todayTransactions],
   );
   const showViewAllTransactions = todayTransactions.length > 10;
@@ -1162,7 +1312,7 @@ export default function HomeScreen() {
           { backgroundColor: colors.background },
         ]}
       >
-        <Text style={{ color: colors.text }}>Loading...</Text>
+        <Text style={{ color: colors.text }}>{t("loading")}</Text>
       </View>
     );
   }
@@ -1176,30 +1326,35 @@ export default function HomeScreen() {
       ]}
     >
       {[
-        { key: "home", label: "🏠 Home" },
-        { key: "workers", label: "👨 Workers" },
-        { key: "services", label: "✂️ Services" },
-        { key: "reports", label: "📁 Reports" },
-        { key: "analytics", label: "📊 Stats" },
-        { key: "expenses", label: "💰 Expenses" },
+        { key: "home", icon: "🏠", label: t("homeTab") },
+        { key: "workers", icon: "👨", label: t("featureWorkers") },
+        { key: "services", icon: "✂️", label: t("featureServices") },
+        { key: "reports", icon: "📁", label: t("featureReports") },
+        { key: "analytics", icon: "📊", label: t("featureAnalytics") },
+        { key: "expenses", icon: "💰", label: t("featureExpenses") },
       ].map((tab) => (
         <TouchableOpacity
           key={tab.key}
-          style={[styles.navTab, activeTab === tab.key && styles.navTabActive]}
+          accessibilityRole="button"
+          accessibilityLabel={tab.label}
+          accessibilityState={{ selected: activeTab === tab.key }}
+          style={[
+            styles.navTab,
+            activeTab === tab.key && { borderTopColor: colors.tint },
+          ]}
           onPress={() => navigateTo(tab.key)}
         >
-          <Text
-            style={[
-              styles.navTabText,
-              { color: colors.icon },
-              activeTab === tab.key && [
-                styles.navTabTextActive,
-                { color: colors.text },
-              ],
-            ]}
-          >
-            {tab.label}
-          </Text>
+          <View style={styles.navTabContent}>
+            <Text style={styles.navTabIcon}>{tab.icon}</Text>
+            <Text
+              style={[
+                styles.navTabText,
+                { color: activeTab === tab.key ? colors.text : colors.icon },
+              ]}
+            >
+              {tab.label}
+            </Text>
+          </View>
         </TouchableOpacity>
       ))}
     </View>
@@ -1215,7 +1370,7 @@ export default function HomeScreen() {
           style={[styles.container, { backgroundColor: colors.background }]}
         >
           <Text style={[styles.title, { color: colors.text }]}>
-            ✂️ Service Management
+            {t("serviceManagement")}
           </Text>
 
           {/* Add Service Button */}
@@ -1223,12 +1378,14 @@ export default function HomeScreen() {
             style={styles.addServiceButton}
             onPress={() => openServiceModal()}
           >
-            <Text style={styles.addServiceButtonText}>➕ Add New Service</Text>
+            <Text style={styles.addServiceButtonText}>
+              {t("addServiceButton")}
+            </Text>
           </TouchableOpacity>
 
           {/* Services List */}
           <Text style={[styles.sectionHeading, { color: colors.text }]}>
-            Services List
+            {t("servicesList")}
           </Text>
 
           {services.length === 0 ? (
@@ -1243,10 +1400,10 @@ export default function HomeScreen() {
               ]}
             >
               <Text style={[styles.emptyStateText, { color: colors.text }]}>
-                No services found
+                {t("noServicesFound")}
               </Text>
               <Text style={[styles.emptyStateSubText, { color: colors.icon }]}>
-                Add a service to continue
+                {t("addServiceToContinue")}
               </Text>
             </View>
           ) : (
@@ -1264,7 +1421,7 @@ export default function HomeScreen() {
               >
                 <View style={styles.serviceInfo}>
                   <Text style={[styles.serviceName, { color: colors.text }]}>
-                    {service.name}
+                    {localizeBuiltInServiceName(service.name, language)}
                   </Text>
                   <Text style={styles.servicePrice}>₹{service.price}</Text>
                 </View>
@@ -1273,13 +1430,15 @@ export default function HomeScreen() {
                     style={styles.editServiceButton}
                     onPress={() => openServiceModal(service)}
                   >
-                    <Text style={styles.actionButtonText}>✏️ Edit</Text>
+                    <Text style={styles.actionButtonText}>{t("edit")}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.deleteServiceButton}
                     onPress={() => deleteService(service.id, service.name)}
                   >
-                    <Text style={styles.actionButtonText}>🗑 Delete</Text>
+                    <Text style={styles.actionButtonText}>
+                      {t("deleteIconLabel")}
+                    </Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -1290,7 +1449,7 @@ export default function HomeScreen() {
           {services.length > 0 && (
             <View style={styles.infoNote}>
               <Text style={styles.infoNoteText}>
-                ℹ️ Editing or deleting services won't affect historical reports.
+                {t("infoNote")}
               </Text>
             </View>
           )}
@@ -1320,7 +1479,7 @@ export default function HomeScreen() {
             style={[styles.container, { backgroundColor: colors.background }]}
           >
             <Text style={[styles.title, { color: colors.text }]}>
-              ➕ Add Transaction
+              {t("addTransaction")}
             </Text>
             <View
               style={[
@@ -1333,23 +1492,23 @@ export default function HomeScreen() {
               ]}
             >
               <Text style={[styles.emptyStateText, { color: colors.text }]}>
-                No active workers found
+                {t("noActiveWorkersFound")}
               </Text>
               <Text style={[styles.emptyStateSubText, { color: colors.icon }]}>
-                Please add workers in Workers section first
+                {t("pleaseAddWorkersFirst")}
               </Text>
             </View>
             <TouchableOpacity
               style={styles.backButton}
               onPress={() => navigateTo("workers")}
             >
-              <Text style={styles.buttonText}>Go to Workers</Text>
+              <Text style={styles.buttonText}>{t("goToWorkers")}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.backButton}
               onPress={() => navigateTo("home")}
             >
-              <Text style={styles.buttonText}>← Back</Text>
+              <Text style={styles.buttonText}>{t("goBack")}</Text>
             </TouchableOpacity>
           </ScrollView>
         </View>
@@ -1365,7 +1524,7 @@ export default function HomeScreen() {
             style={[styles.container, { backgroundColor: colors.background }]}
           >
             <Text style={[styles.title, { color: colors.text }]}>
-              ➕ Add Transaction
+              {t("addTransaction")}
             </Text>
             <View
               style={[
@@ -1378,23 +1537,23 @@ export default function HomeScreen() {
               ]}
             >
               <Text style={[styles.emptyStateText, { color: colors.text }]}>
-                No services available
+                {t("noServicesAvailableTitle")}
               </Text>
               <Text style={[styles.emptyStateSubText, { color: colors.icon }]}>
-                Please add services in Services section first
+                {t("pleaseAddServicesFirst")}
               </Text>
             </View>
             <TouchableOpacity
               style={styles.backButton}
               onPress={() => navigateTo("services")}
             >
-              <Text style={styles.buttonText}>Go to Services</Text>
+              <Text style={styles.buttonText}>{t("goToServices")}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.backButton}
               onPress={() => navigateTo("home")}
             >
-              <Text style={styles.buttonText}>← Back</Text>
+              <Text style={styles.buttonText}>{t("goBack")}</Text>
             </TouchableOpacity>
           </ScrollView>
         </View>
@@ -1416,11 +1575,23 @@ export default function HomeScreen() {
             {t("worker")}
           </Text>
           <Picker
+            style={{
+              color: colors.text,
+              backgroundColor: colors.card,
+              height: 48,
+            }}
+            dropdownIconColor={colors.icon}
             selectedValue={selectedWorker}
             onValueChange={(value) => setSelectedWorker(value)}
           >
             {activeWorkerNames.map((worker) => (
-              <Picker.Item key={worker} label={worker} value={worker} />
+              <Picker.Item
+                key={worker}
+                label={worker}
+                value={worker}
+                color={colors.text}
+                style={{ backgroundColor: colors.card }}
+              />
             ))}
           </Picker>
 
@@ -1428,6 +1599,12 @@ export default function HomeScreen() {
             {t("service")}
           </Text>
           <Picker
+            style={{
+              color: colors.text,
+              backgroundColor: colors.card,
+              height: 48,
+            }}
+            dropdownIconColor={colors.icon}
             selectedValue={selectedService}
             onValueChange={(value) => {
               const service = services.find((s) => s.name === value);
@@ -1439,8 +1616,10 @@ export default function HomeScreen() {
             {services.map((service) => (
               <Picker.Item
                 key={service.id}
-                label={`${service.name} (₹${service.price})`}
+                label={`${localizeBuiltInServiceName(service.name, language)} (₹${service.price})`}
                 value={service.name}
+                color={colors.text}
+                style={{ backgroundColor: colors.card }}
               />
             ))}
           </Picker>
@@ -1468,11 +1647,27 @@ export default function HomeScreen() {
             {t("paymentMode")}
           </Text>
           <Picker
+            style={{
+              color: colors.text,
+              backgroundColor: colors.card,
+              height: 48,
+            }}
+            dropdownIconColor={colors.icon}
             selectedValue={paymentMode}
             onValueChange={(value) => setPaymentMode(value)}
           >
-            <Picker.Item label={t("cashLabel")} value="Cash" />
-            <Picker.Item label={t("upiLabel")} value="UPI" />
+            <Picker.Item
+              label={t("cashLabel")}
+              value="Cash"
+              color={colors.text}
+              style={{ backgroundColor: colors.card }}
+            />
+            <Picker.Item
+              label={t("upiLabel")}
+              value="UPI"
+              color={colors.text}
+              style={{ backgroundColor: colors.card }}
+            />
           </Picker>
 
           <TouchableOpacity style={styles.saveButton} onPress={saveTransaction}>
@@ -1531,6 +1726,8 @@ export default function HomeScreen() {
     const monthlyRevenue = getMonthlyRevenueTotal() + totalCollection;
     const todayProfit = totalCollection - todayExpenseTotal;
     const monthlyProfit = monthlyRevenue - monthlyExpenseTotal;
+    const todayProfitPalette = getProfitPalette(todayProfit, isDark);
+    const monthlyProfitPalette = getProfitPalette(monthlyProfit, isDark);
 
     return (
       <View
@@ -1547,7 +1744,7 @@ export default function HomeScreen() {
             style={[
               styles.card,
               {
-                backgroundColor: todayProfit >= 0 ? "#e8f5e9" : "#fdecea",
+                backgroundColor: todayProfitPalette.background,
                 borderColor: colors.border,
                 borderWidth: 1,
               },
@@ -1559,39 +1756,41 @@ export default function HomeScreen() {
             <Text
               style={[
                 styles.dashboardAmount,
-                { color: todayProfit >= 0 ? "#2e7d32" : "#c62828" },
+                { color: todayProfitPalette.amount },
               ]}
             >
               ₹{todayProfit}
             </Text>
             <Text style={styles.dashboardInfo}>
-              Revenue : ₹{totalCollection}
+              {t("revenue")} : ₹{totalCollection}
             </Text>
             <Text style={styles.dashboardInfo}>
-              Expenses : ₹{todayExpenseTotal}
+              {t("expenses")} : ₹{todayExpenseTotal}
             </Text>
           </View>
 
           <View
             style={[
               styles.card,
-              { backgroundColor: monthlyProfit >= 0 ? "#e8f5e9" : "#fdecea" },
+              { backgroundColor: monthlyProfitPalette.background },
             ]}
           >
-            <Text style={styles.cardTitle}>{t("monthlyProfit")}</Text>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {t("monthlyProfit")}
+            </Text>
             <Text
               style={[
                 styles.dashboardAmount,
-                { color: monthlyProfit >= 0 ? "#2e7d32" : "#c62828" },
+                { color: monthlyProfitPalette.amount },
               ]}
             >
               ₹{monthlyProfit}
             </Text>
             <Text style={styles.dashboardInfo}>
-              Revenue : ₹{monthlyRevenue}
+              {t("revenue")} : ₹{monthlyRevenue}
             </Text>
             <Text style={styles.dashboardInfo}>
-              Expenses : ₹{monthlyExpenseTotal}
+              {t("expenses")} : ₹{monthlyExpenseTotal}
             </Text>
           </View>
 
@@ -1609,27 +1808,34 @@ export default function HomeScreen() {
               {t("expenseSummary")}
             </Text>
             <Text style={[styles.dashboardInfo, { color: colors.text }]}>
-              Today : ₹{todayExpenseTotal}
+              {t("todayLabel")} : ₹{todayExpenseTotal}
             </Text>
-            <Text style={styles.dashboardInfo}>
-              This Month : ₹{monthlyExpenseTotal}
+            <Text style={[styles.dashboardInfo, { color: colors.icon }]}>
+              {t("month")} : ₹{monthlyExpenseTotal}
             </Text>
           </View>
 
           <Text style={[styles.sectionHeading, { color: colors.text }]}>
-            Add Expense
+            {t("addExpense")}
           </Text>
 
           <Text style={[styles.label, { color: colors.text }]}>
             {t("amount")}
           </Text>
           <TextInput
-            style={styles.input}
+            style={[
+              styles.input,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+                color: colors.text,
+              },
+            ]}
             value={expenseAmount}
             onChangeText={setExpenseAmount}
             keyboardType="numeric"
-            placeholder="e.g. 500"
-            placeholderTextColor="#aaa"
+            placeholder={t("placeholderExpenseAmount")}
+            placeholderTextColor={colors.icon}
           />
 
           <Text style={[styles.label, { color: colors.text }]}>
@@ -1642,11 +1848,26 @@ export default function HomeScreen() {
             ]}
           >
             <Picker
-              selectedValue={expenseCategory}
+              selectedValue={localizeBuiltInExpenseCategory(
+                expenseCategory,
+                language,
+              )}
+              style={{
+                color: colors.text,
+                backgroundColor: colors.card,
+                height: 48,
+              }}
+              dropdownIconColor={colors.icon}
               onValueChange={(value) => setExpenseCategory(value)}
             >
               {expenseCategories.map((cat) => (
-                <Picker.Item key={cat} label={cat} value={cat} />
+                <Picker.Item
+                  key={cat}
+                  label={cat}
+                  value={cat}
+                  color={colors.text}
+                  style={{ backgroundColor: colors.card }}
+                />
               ))}
             </Picker>
           </View>
@@ -1665,7 +1886,7 @@ export default function HomeScreen() {
             ]}
             value={expenseNote}
             onChangeText={setExpenseNote}
-            placeholder="e.g. Hair Wax Purchase"
+            placeholder={t("placeholderExpenseNote")}
             placeholderTextColor="#aaa"
           />
 
@@ -1695,11 +1916,16 @@ export default function HomeScreen() {
                 ]}
               >
                 <View style={styles.expenseLeft}>
-                  <Text style={styles.expenseCategory}>{e.category}</Text>
+                  <Text style={styles.expenseCategory}>                  {localizeBuiltInExpenseCategory(
+                    e.category,
+                    language,
+                  )}</Text>
                   {e.note ? (
-                    <Text style={styles.expenseNote}>{e.note}</Text>
+                    <Text style={[styles.expenseNote, { color: colors.icon }]}>
+                      {e.note}
+                    </Text>
                   ) : null}
-                  <Text style={styles.expenseDate}>
+                  <Text style={[styles.expenseDate, { color: colors.icon }]}>
                     {e.date} • {e.time}
                   </Text>
                 </View>
@@ -1729,31 +1955,41 @@ export default function HomeScreen() {
       const alreadySettled = settlements.find((s) => s.worker === name);
       if (alreadySettled) {
         Alert.alert(
-          "Already Settled",
-          `${name} is already settled today (₹${alreadySettled.amount} at ${alreadySettled.settledAt}).`,
+          t("alreadySettled"),
+          t("alreadySettledMessage", {
+            name,
+            amount: alreadySettled.amount,
+            time: alreadySettled.settledAt,
+          }),
         );
         return;
       }
 
       const workerTransactions = transactions.filter((t) => t.worker === name);
       if (workerTransactions.length === 0) {
-        Alert.alert("No Transactions", `${name} has no transactions today.`);
+        Alert.alert(
+          t("noTransactions"),
+          t("workerNoTransactionsToday", { workerName: name }),
+        );
         return;
       }
 
       const breakdown = workerTransactions
-        .map((t) => `${t.service}  ₹${t.amount}`)
+        .map(
+          (t) =>
+            `${localizeBuiltInServiceName(t.service, language)}  ₹${t.amount}`,
+        )
         .join("\n");
       const total = workerTransactions.reduce((s, t) => s + t.amount, 0);
       const share = name === "Pankaj" ? total : total / 2;
 
       Alert.alert(
-        `Settle ${name}`,
-        `${breakdown}\n\nTotal: ₹${total}\nShare: ₹${share}`,
+        t("settleWorkerTitle", { workerName: name }),
+        t("settleWorkerDetails", { breakdown, total, share }),
         [
-          { text: "Cancel", style: "cancel" },
+          { text: t("cancel"), style: "cancel" },
           {
-            text: `Pay ₹${share}`,
+            text: t("payShare", { amount: share }),
             onPress: async () => {
               const now = new Date();
               const newSettlement = {
@@ -1771,7 +2007,10 @@ export default function HomeScreen() {
                 "settlements",
                 JSON.stringify(updated),
               );
-              Alert.alert("Settled", `${name} paid ₹${share} ✅`);
+              Alert.alert(
+                t("settled"),
+                t("settledSuccessfully", { name, amount: share }),
+              );
             },
           },
         ],
@@ -1794,7 +2033,7 @@ export default function HomeScreen() {
           style={[styles.container, { backgroundColor: colors.background }]}
         >
           <Text style={[styles.title, { color: colors.text }]}>
-            👨 Worker Management
+            {t("workerManagement")}
           </Text>
 
           <View
@@ -1809,12 +2048,16 @@ export default function HomeScreen() {
           >
             <View style={styles.statBox}>
               <Text style={styles.statNumber}>{activeCount}</Text>
-              <Text style={styles.statLabel}>Active Workers</Text>
+              <Text style={[styles.statLabel, { color: colors.icon }]}>
+                {t("activeWorkers")}
+              </Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statBox}>
               <Text style={styles.statNumber}>{inactiveCount}</Text>
-              <Text style={styles.statLabel}>Inactive Workers</Text>
+              <Text style={[styles.statLabel, { color: colors.icon }]}>
+                {t("inactiveWorkers")}
+              </Text>
             </View>
           </View>
 
@@ -1829,7 +2072,7 @@ export default function HomeScreen() {
             ]}
           >
             <Text style={[styles.cardTitle, { color: colors.text }]}>
-              ➕ Add New Worker
+              {t("addNewWorker")}
             </Text>
             <TextInput
               style={[
@@ -1840,18 +2083,18 @@ export default function HomeScreen() {
                   color: colors.text,
                 },
               ]}
-              placeholder="Enter worker name"
+              placeholder={t("enterWorkerName")}
               value={newWorkerName}
               onChangeText={setNewWorkerName}
               placeholderTextColor={colors.icon}
             />
             <TouchableOpacity style={styles.saveButton} onPress={addWorker}>
-              <Text style={styles.buttonText}>Save Worker</Text>
+              <Text style={styles.buttonText}>{t("saveWorker")}</Text>
             </TouchableOpacity>
           </View>
 
           <Text style={[styles.sectionHeading, { color: colors.text }]}>
-            Workers List
+            {t("workersList")}
           </Text>
 
           {workers.length === 0 ? (
@@ -1866,10 +2109,10 @@ export default function HomeScreen() {
               ]}
             >
               <Text style={[styles.emptyStateText, { color: colors.text }]}>
-                No workers found
+                {t("noWorkersFound")}
               </Text>
-              <Text style={styles.emptyStateSubText}>
-                Add a worker to continue
+              <Text style={[styles.emptyStateSubText, { color: colors.icon }]}>
+                {t("addWorkerContinue")}
               </Text>
             </View>
           ) : (
@@ -1886,7 +2129,9 @@ export default function HomeScreen() {
                 <React.Fragment key={worker.id}>
                   {showSeparator && (
                     <View style={styles.separator}>
-                      <Text style={styles.separatorText}>Inactive Workers</Text>
+                      <Text style={[styles.separatorText, { color: colors.icon }]}>
+                        {t("inactiveWorkers")}
+                      </Text>
                     </View>
                   )}
                   <View
@@ -1903,15 +2148,23 @@ export default function HomeScreen() {
                       <Text style={[styles.workerName, { color: colors.text }]}>
                         {worker.name}
                         {!isActive && (
-                          <Text style={styles.inactiveBadge}> (Inactive)</Text>
+                          <Text
+                            style={[
+                              styles.inactiveBadge,
+                              { color: colors.icon },
+                            ]}
+                          >
+                            {" "}
+                            ({t("inactiveLabel")})
+                          </Text>
                         )}
                       </Text>
                       <Text
                         style={[styles.workerSubText, { color: colors.icon }]}
                       >
                         {isSettled
-                          ? "✅ Settled today"
-                          : "⏳ Pending settlement"}
+                          ? t("settledToday")
+                          : t("pendingSettlement")}
                       </Text>
                     </View>
                     <View style={styles.workerActionsRow}>
@@ -1925,7 +2178,7 @@ export default function HomeScreen() {
                           onPress={() => settleWorker(worker.name)}
                         >
                           <Text style={styles.actionButtonText}>
-                            {isSettled ? "Paid" : "💰 Settle"}
+                            {isSettled ? t("paid") : t("settle")}
                           </Text>
                         </TouchableOpacity>
                       )}
@@ -1937,7 +2190,7 @@ export default function HomeScreen() {
                           }
                         >
                           <Text style={styles.actionButtonText}>
-                            🔴 Deactivate
+                            {t("deactivate")}
                           </Text>
                         </TouchableOpacity>
                       ) : (
@@ -1948,7 +2201,7 @@ export default function HomeScreen() {
                           }
                         >
                           <Text style={styles.actionButtonText}>
-                            🟢 Reactivate
+                            {t("reactivate")}
                           </Text>
                         </TouchableOpacity>
                       )}
@@ -1960,11 +2213,11 @@ export default function HomeScreen() {
           )}
 
           <Text style={[styles.sectionHeading, { color: colors.text }]}>
-            Today's Settlements
+            {t("todaySettlements")}
           </Text>
           {settlements.length === 0 ? (
             <Text style={[styles.emptyText, { color: colors.icon }]}>
-              No settlements yet
+              {t("noSettlementsYet")}
             </Text>
           ) : (
             settlements.map((s, i) => (
@@ -1981,7 +2234,9 @@ export default function HomeScreen() {
               >
                 <View>
                   <Text style={styles.workerName}>{s.worker}</Text>
-                  <Text style={styles.workerSubText}>{s.settledAt}</Text>
+                  <Text style={[styles.workerSubText, { color: colors.icon }]}>
+                    {s.settledAt}
+                  </Text>
                 </View>
                 <Text style={styles.reportAmount}>₹{s.amount}</Text>
               </View>
@@ -2038,6 +2293,7 @@ export default function HomeScreen() {
       .reduce((s, e) => s + e.amount, 0);
 
     const monthProfit = monthRevenue - monthExpenses;
+    const monthProfitPalette = getProfitPalette(monthProfit, isDark);
 
     const workerTotals: { [key: string]: number } = {};
     reports.forEach((r) => {
@@ -2073,7 +2329,10 @@ export default function HomeScreen() {
           )
         : 0;
 
-    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const dayFormatter = new Intl.DateTimeFormat(
+      language === "mr" ? "mr-IN" : "en-IN",
+      { weekday: "short" },
+    );
     const last7: { label: string; amount: number }[] = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now);
@@ -2087,7 +2346,7 @@ export default function HomeScreen() {
           return rd >= d && rd < nextDay;
         })
         .reduce((s, r) => s + r.totalCollection, 0);
-      last7.push({ label: dayNames[d.getDay()], amount: dayTotal });
+      last7.push({ label: dayFormatter.format(d), amount: dayTotal });
     }
     const maxTrend = Math.max(...last7.map((d) => d.amount), 1);
 
@@ -2099,7 +2358,7 @@ export default function HomeScreen() {
           style={[styles.container, { backgroundColor: colors.background }]}
         >
           <Text style={[styles.title, { color: colors.text }]}>
-            📊 Analytics
+            {t("analyticsTitle")}
           </Text>
 
           <View
@@ -2113,13 +2372,22 @@ export default function HomeScreen() {
             ]}
           >
             <Text style={[styles.cardTitle, { color: colors.text }]}>
-              This Week — Revenue
+              {t("thisWeekRevenue")}
             </Text>
             <Text style={styles.dashboardAmount}>₹{weekRevenue}</Text>
-            <Text style={styles.dashboardInfo}>Cash : ₹{weekCash}</Text>
-            <Text style={styles.dashboardInfo}>UPI : ₹{weekUPI}</Text>
-            <Text style={[styles.dashboardInfo, { color: "#d9534f" }]}>
-              Expenses : ₹{weekExpenses}
+            <Text style={styles.dashboardInfo}>
+              {t("cashLabel")} : ₹{weekCash}
+            </Text>
+            <Text style={styles.dashboardInfo}>
+              {t("upiLabel")} : ₹{weekUPI}
+            </Text>
+            <Text
+              style={[
+                styles.dashboardInfo,
+                { color: isDark ? "#ff8a80" : "#d9534f" },
+              ]}
+            >
+              {t("expenses")} : ₹{weekExpenses}
             </Text>
           </View>
 
@@ -2127,31 +2395,40 @@ export default function HomeScreen() {
             style={[
               styles.card,
               {
-                backgroundColor: monthProfit >= 0 ? "#e8f5e9" : "#fdecea",
+                backgroundColor: monthProfitPalette.background,
                 borderColor: colors.border,
                 borderWidth: 1,
               },
             ]}
           >
             <Text style={[styles.cardTitle, { color: colors.text }]}>
-              This Month
+              {t("month")}
             </Text>
             <Text style={styles.dashboardAmount}>₹{monthRevenue}</Text>
-            <Text style={styles.dashboardInfo}>Cash : ₹{monthCash}</Text>
-            <Text style={styles.dashboardInfo}>UPI : ₹{monthUPI}</Text>
-            <Text style={[styles.dashboardInfo, { color: "#d9534f" }]}>
-              Expenses : ₹{monthExpenses}
+            <Text style={styles.dashboardInfo}>
+              {t("cashLabel")} : ₹{monthCash}
+            </Text>
+            <Text style={styles.dashboardInfo}>
+              {t("upiLabel")} : ₹{monthUPI}
+            </Text>
+            <Text
+              style={[
+                styles.dashboardInfo,
+                { color: isDark ? "#ff8a80" : "#d9534f" },
+              ]}
+            >
+              {t("expenses")} : ₹{monthExpenses}
             </Text>
             <Text
               style={[
                 styles.dashboardInfo,
                 {
-                  color: monthProfit >= 0 ? "#2e7d32" : "#c62828",
+                  color: monthProfitPalette.amount,
                   fontWeight: "700",
                 },
               ]}
             >
-              Profit : ₹{monthProfit}
+              {t("profit")} : ₹{monthProfit}
             </Text>
           </View>
 
@@ -2166,11 +2443,11 @@ export default function HomeScreen() {
             ]}
           >
             <Text style={[styles.cardTitle, { color: colors.text }]}>
-              📅 Avg Per Day
+              {t("avgPerDay")}
             </Text>
             <Text style={styles.dashboardAmount}>₹{avgDaily}</Text>
             <Text style={styles.dashboardInfo}>
-              Over {reports.length} closed days
+              {t("overClosedDays", { days: reports.length })}
             </Text>
           </View>
 
@@ -2185,17 +2462,17 @@ export default function HomeScreen() {
             ]}
           >
             <Text style={[styles.cardTitle, { color: colors.text }]}>
-              🏆 Top Worker
+              {t("topWorker")}
             </Text>
             {topWorkerName ? (
               <>
                 <Text style={styles.dashboardAmount}>{topWorkerName}</Text>
                 <Text style={styles.dashboardInfo}>
-                  ₹{topWorkerAmount} earned
+                  {t("earnedAmount", { amount: topWorkerAmount })}
                 </Text>
               </>
             ) : (
-              <Text style={styles.emptyText}>No data yet</Text>
+              <Text style={styles.emptyText}>{t("noDataYet")}</Text>
             )}
           </View>
 
@@ -2210,17 +2487,19 @@ export default function HomeScreen() {
             ]}
           >
             <Text style={[styles.cardTitle, { color: colors.text }]}>
-              ✂️ Top Service
+              {t("topService")}
             </Text>
             {topServiceName ? (
               <>
-                <Text style={styles.dashboardAmount}>{topServiceName}</Text>
+                <Text style={styles.dashboardAmount}>
+                  {localizeBuiltInServiceName(topServiceName, language)}
+                </Text>
                 <Text style={styles.dashboardInfo}>
-                  {topServiceCount} times
+                  {topServiceCount} {t("serviceCount")}
                 </Text>
               </>
             ) : (
-              <Text style={styles.emptyText}>No data yet</Text>
+              <Text style={styles.emptyText}>{t("noDataYet")}</Text>
             )}
           </View>
 
@@ -2235,11 +2514,13 @@ export default function HomeScreen() {
             ]}
           >
             <Text style={[styles.cardTitle, { color: colors.text }]}>
-              Last 7 Days
+              {t("last7Days")}
             </Text>
             {last7.map((day, i) => (
               <View key={i} style={styles.trendRow}>
-                <Text style={styles.trendLabel}>{day.label}</Text>
+                <Text style={[styles.trendLabel, { color: colors.icon }]}>
+                  {day.label}
+                </Text>
                 <View style={styles.trendBarBg}>
                   <View
                     style={[
@@ -2265,6 +2546,11 @@ export default function HomeScreen() {
   // ── Reports Screen ───────────────────────────────
   if (screen === "reports") {
     if (selectedReport) {
+      const reportProfitPalette = getProfitPalette(
+        selectedReport.profit ?? 0,
+        isDark,
+      );
+
       return (
         <View
           style={[styles.screenWrapper, { backgroundColor: colors.background }]}
@@ -2276,7 +2562,7 @@ export default function HomeScreen() {
               style={styles.backButton}
               onPress={() => setSelectedReport(null)}
             >
-              <Text style={styles.buttonText}>← Back to Reports</Text>
+              <Text style={styles.buttonText}>{t("backToReports")}</Text>
             </TouchableOpacity>
 
             <Text style={[styles.title, { color: colors.text }]}>
@@ -2293,7 +2579,7 @@ export default function HomeScreen() {
                 { backgroundColor: colors.tint },
                 isExportingReport && styles.pdfDownloadButtonDisabled,
               ]}
-              onPress={downloadSelectedReport}
+              onPress={choosePdfLanguage}
             >
               {isExportingReport ? (
                 <ActivityIndicator color="#fff" />
@@ -2322,16 +2608,16 @@ export default function HomeScreen() {
               ]}
             >
               <Text style={[styles.cardTitle, { color: colors.text }]}>
-                Revenue
+                {t("revenue")}
               </Text>
               <Text style={[styles.dashboardAmount, { color: colors.text }]}>
                 ₹{selectedReport.totalCollection}
               </Text>
               <Text style={[styles.dashboardInfo, { color: colors.icon }]}>
-                Cash : ₹{selectedReport.cashTotal}
+                {t("cashLabel")} : ₹{selectedReport.cashTotal}
               </Text>
               <Text style={[styles.dashboardInfo, { color: colors.icon }]}>
-                UPI : ₹{selectedReport.upiTotal}
+                {t("upiLabel")} : ₹{selectedReport.upiTotal}
               </Text>
             </View>
 
@@ -2340,42 +2626,46 @@ export default function HomeScreen() {
                 style={[
                   styles.card,
                   {
-                    backgroundColor:
-                      (selectedReport.profit ?? 0) >= 0 ? "#e8f5e9" : "#fdecea",
+                    backgroundColor: reportProfitPalette.background,
                     borderColor: colors.border,
                     borderWidth: 1,
                   },
                 ]}
               >
                 <Text style={[styles.cardTitle, { color: colors.text }]}>
-                  Expenses & Profit
+                  {t("expenseAndProfit")}
                 </Text>
-                <Text style={[styles.dashboardInfo, { color: "#d9534f" }]}>
-                  Expenses : ₹{selectedReport.totalExpenses}
+                <Text
+                  style={[
+                    styles.dashboardInfo,
+                    { color: isDark ? "#ff8a80" : "#d9534f" },
+                  ]}
+                >
+                  {t("expenses")} : ₹{selectedReport.totalExpenses}
                 </Text>
                 <Text
                   style={[
                     styles.dashboardAmount,
-                    {
-                      color:
-                        (selectedReport.profit ?? 0) >= 0
-                          ? "#2e7d32"
-                          : "#c62828",
-                    },
+                    { color: reportProfitPalette.amount },
                   ]}
                 >
-                  Profit : ₹{selectedReport.profit}
+                  {t("profit")} : ₹{selectedReport.profit}
                 </Text>
                 {selectedReport.expenses &&
                   selectedReport.expenses.length > 0 && (
                     <>
-                      <Text style={[styles.workerSubText, { marginTop: 10 }]}>
-                        Expense Breakdown:
+                      <Text
+                        style={[
+                          styles.workerSubText,
+                          { color: colors.icon, marginTop: 10 },
+                        ]}
+                      >
+                        {t("expenseBreakdown")}
                       </Text>
                       {selectedReport.expenses.map((e: any, i: number) => (
                         <View key={i} style={styles.reportExpenseRow}>
                           <Text style={styles.reportExpenseCategory}>
-                            {e.category}
+                            {localizeBuiltInExpenseCategory(e.category, language)}
                             {e.note ? ` — ${e.note}` : ""}
                           </Text>
                           <Text style={styles.reportExpenseAmount}>
@@ -2389,7 +2679,7 @@ export default function HomeScreen() {
             )}
 
             <Text style={[styles.sectionHeading, { color: colors.text }]}>
-              Worker Earnings
+              {t("workerEarnings")}
             </Text>
             {selectedReport.workerReport.map((item: any) => (
               <View
@@ -2408,10 +2698,10 @@ export default function HomeScreen() {
                 </Text>
                 <View>
                   <Text style={[styles.workerAmount, { color: colors.tint }]}>
-                    Work: ₹{item.workDone}
+                    {t("workDone")}: ₹{item.workDone}
                   </Text>
                   <Text style={[styles.workerSubText, { color: colors.icon }]}>
-                    Share: ₹{item.share}
+                    {t("shareLabel")}: ₹{item.share}
                   </Text>
                 </View>
               </View>
@@ -2422,7 +2712,7 @@ export default function HomeScreen() {
               selectedReport.serviceReport.length > 0 && (
                 <>
                   <Text style={[styles.sectionHeading, { color: colors.text }]}>
-                    ✂️ Service Breakdown
+                    {t("serviceBreakdown")}
                   </Text>
                   {selectedReport.serviceReport.map(
                     (item: any, idx: number) => (
@@ -2443,7 +2733,7 @@ export default function HomeScreen() {
                             { color: colors.text },
                           ]}
                         >
-                          {item.service}
+                          {localizeBuiltInServiceName(item.service, language)}
                         </Text>
                         <Text
                           style={[
@@ -2451,7 +2741,7 @@ export default function HomeScreen() {
                             { color: colors.tint },
                           ]}
                         >
-                          {item.count} times
+                          {item.count} {t("serviceCount")}
                         </Text>
                       </View>
                     ),
@@ -2460,6 +2750,61 @@ export default function HomeScreen() {
               )}
           </ScrollView>
           <BottomNav />
+          <Modal
+            animationType="fade"
+            transparent
+            visible={isPdfLanguageDialogVisible}
+            onRequestClose={() => setIsPdfLanguageDialogVisible(false)}
+          >
+            <View style={styles.modalOverlay}>
+              <View
+                style={[
+                  styles.modalContent,
+                  {
+                    backgroundColor: colors.background,
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.modalTitle, { color: colors.text }]}>
+                  {t("selectPdfLanguage")}
+                </Text>
+                <View style={styles.pdfLanguageOptions}>
+                  {PDF_LANGUAGE_OPTIONS.map(({ language, label }) => (
+                    <TouchableOpacity
+                      key={language}
+                      accessibilityRole="button"
+                      style={[
+                        styles.pdfLanguageOption,
+                        {
+                          backgroundColor: colors.card,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                      onPress={() => void downloadSelectedReport(language)}
+                    >
+                      <Text
+                        style={[
+                          styles.pdfLanguageOptionText,
+                          { color: colors.text },
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[styles.modalButton, styles.cancelButton]}
+                  onPress={() => setIsPdfLanguageDialogVisible(false)}
+                >
+                  <Text style={styles.buttonText}>{t("cancel")}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </Modal>
         </View>
       );
     }
@@ -2471,7 +2816,9 @@ export default function HomeScreen() {
         <ScrollView
           style={[styles.container, { backgroundColor: colors.background }]}
         >
-          <Text style={[styles.title, { color: colors.text }]}>📁 Reports</Text>
+          <Text style={[styles.title, { color: colors.text }]}>
+            {t("reportsTitle")}
+          </Text>
 
           <View
             style={[
@@ -2484,43 +2831,145 @@ export default function HomeScreen() {
             ]}
           >
             <Text style={[styles.cardTitle, { color: colors.text }]}>
-              Total Closed Days
+              {t("totalClosedDays")}
             </Text>
             <Text style={[styles.dashboardAmount, { color: colors.text }]}>
-              {reports.length}
+              {filteredReports.length}
             </Text>
             <Text style={[styles.dashboardInfo, { color: colors.icon }]}>
-              Total Revenue : ₹
-              {reports.reduce((sum, r) => sum + r.totalCollection, 0)}
+              {t("totalRevenue")} : ₹
+              {filteredReports.reduce(
+                (sum, { report }) => sum + report.totalCollection,
+                0,
+              )}
             </Text>
-            <Text style={[styles.dashboardInfo, { color: "#d9534f" }]}>
-              Total Expenses : ₹
-              {reports.reduce((sum, r) => sum + (r.totalExpenses || 0), 0)}
+            <Text
+              style={[
+                styles.dashboardInfo,
+                { color: isDark ? "#ff8a80" : "#d9534f" },
+              ]}
+            >
+              {t("totalExpenses")} : ₹
+              {filteredReports.reduce(
+                (sum, { report }) => sum + (report.totalExpenses || 0),
+                0,
+              )}
             </Text>
           </View>
 
-          {reports.length === 0 ? (
+          <View
+            style={[
+              styles.reportDateFilter,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {t("filterReportsByDate")}
+            </Text>
+            <View style={styles.reportDateRangeFields}>
+              <View style={styles.reportDateRangeField}>
+                <Text style={[styles.reportDateRangeLabel, { color: colors.text }]}>
+                  {t("fromDate")}
+                </Text>
+                <TextInput
+                  accessibilityLabel={t("fromDate")}
+                  value={reportDateFrom}
+                  onChangeText={setReportDateFrom}
+                  placeholder={t("dateFormatPlaceholder")}
+                  placeholderTextColor={colors.icon}
+                  maxLength={10}
+                  style={[
+                    styles.reportDateRangeInput,
+                    {
+                      backgroundColor: colors.background,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={styles.reportDateRangeField}>
+                <Text style={[styles.reportDateRangeLabel, { color: colors.text }]}>
+                  {t("toDate")}
+                </Text>
+                <TextInput
+                  accessibilityLabel={t("toDate")}
+                  value={reportDateTo}
+                  onChangeText={setReportDateTo}
+                  placeholder={t("dateFormatPlaceholder")}
+                  placeholderTextColor={colors.icon}
+                  maxLength={10}
+                  style={[
+                    styles.reportDateRangeInput,
+                    {
+                      backgroundColor: colors.background,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                setReportDateFrom("");
+                setReportDateTo("");
+              }}
+              style={styles.reportDateRangeClear}
+            >
+              <Text style={{ color: colors.tint }}>{t("clearDateFilter")}</Text>
+            </TouchableOpacity>
+            {isReportDateRangeInvalid && (
+              <Text
+                style={[
+                  styles.reportDateRangeError,
+                  { color: isDark ? "#ff8a80" : "#b42318" },
+                ]}
+              >
+                {t("invalidDateRange")}
+              </Text>
+            )}
+          </View>
+
+          {isReportDateRangeInvalid ? null : filteredReports.length === 0 ? (
             <Text style={styles.emptyText}>
-              No reports yet. Close a day to generate one.
+              {reports.length === 0 && !reportDateFrom && !reportDateTo
+                ? t("noReportsYet")
+                : t("noReportsInDateRange")}
             </Text>
           ) : (
-            reports.map((report, index) => (
+            filteredReports.map(({ report, index }) => (
               <TouchableOpacity
-                key={index}
-                style={styles.reportCard}
+                key={`${report.dateISO ?? report.date}-${index}`}
+                style={[
+                  styles.reportCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                  },
+                ]}
                 onPress={() => setSelectedReport(report)}
               >
                 <View>
                   <Text style={styles.reportDate}>{report.date}</Text>
-                  <Text style={styles.workerSubText}>
-                    {report.closedAt ? `Closed at ${report.closedAt}` : ""}
+                  <Text style={[styles.workerSubText, { color: colors.icon }]}>
+                    {report.closedAt
+                      ? `${t("closedAt")} ${report.closedAt}`
+                      : ""}
                   </Text>
-                  <Text style={styles.workerSubText}>
-                    Cash ₹{report.cashTotal} • UPI ₹{report.upiTotal}
+                  <Text style={[styles.workerSubText, { color: colors.icon }]}>
+                    {t("cashLabel")} ₹{report.cashTotal} • {t("upiLabel")} ₹
+                    {report.upiTotal}
                   </Text>
                   {report.totalExpenses !== undefined && (
-                    <Text style={styles.workerSubText}>
-                      Exp ₹{report.totalExpenses} • Profit ₹{report.profit}
+                    <Text style={[styles.workerSubText, { color: colors.icon }]}>
+                      {t("expenses")} ₹{report.totalExpenses} • {t("profit")} ₹
+                      {report.profit}
                     </Text>
                   )}
                 </View>
@@ -2532,12 +2981,12 @@ export default function HomeScreen() {
                     style={styles.deleteButton}
                     onPress={() => {
                       Alert.alert(
-                        "Delete Report",
-                        `Delete report for ${report.date}?`,
+                        t("deleteReportTitle"),
+                        t("deleteReportConfirm", { date: report.date }),
                         [
-                          { text: "Cancel", style: "cancel" },
+                          { text: t("cancel"), style: "cancel" },
                           {
-                            text: "Delete",
+                            text: t("deleteLabel"),
                             style: "destructive",
                             onPress: async () => {
                               const updated = reports.filter(
@@ -2575,7 +3024,7 @@ export default function HomeScreen() {
         style={[styles.container, { backgroundColor: colors.background }]}
       >
         <Text style={[styles.title, { color: colors.text }]}>
-          💈 Pankaj Hair Salon
+          {t("salonTitle")}
         </Text>
 
         <SummaryCard
@@ -2589,6 +3038,11 @@ export default function HomeScreen() {
         <TouchableOpacity
           style={[
             styles.addTransactionButton,
+            {
+              backgroundColor: isDark ? colors.card : "#000",
+              borderColor: isDark ? colors.border : "transparent",
+              borderWidth: 1,
+            },
             (dayClosed ||
               activeWorkerObjects.length === 0 ||
               services.length === 0) && { backgroundColor: "#999" },
@@ -2600,12 +3054,17 @@ export default function HomeScreen() {
           }
           onPress={() => setScreen("transaction")}
         >
-          <Text style={styles.addTransactionText}>
+          <Text
+            style={[
+              styles.addTransactionText,
+              { color: isDark ? colors.text : "#fff" },
+            ]}
+          >
             {services.length === 0
-              ? "⚠️ No Services Available"
+              ? t("noServicesAvailable")
               : activeWorkerObjects.length === 0
-                ? "⚠️ No Workers Available"
-                : "➕ Add Transaction"}
+                ? t("noWorkersAvailable")
+                : t("addTransaction")}
           </Text>
         </TouchableOpacity>
 
@@ -2624,14 +3083,14 @@ export default function HomeScreen() {
         <View style={styles.actionRow}>
           {!dayClosed ? (
             <TouchableOpacity style={styles.closeDayButton} onPress={closeDay}>
-              <Text style={styles.buttonText}>🔒 Close Day</Text>
+              <Text style={styles.buttonText}>{t("closeDay")}</Text>
             </TouchableOpacity>
           ) : (
             <TouchableOpacity
               style={styles.startDayButton}
               onPress={startNewDay}
             >
-              <Text style={styles.buttonText}>🌅 Start New Day</Text>
+              <Text style={styles.buttonText}>{t("startNewDay")}</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -2663,27 +3122,35 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     borderTopWidth: 1,
     borderTopColor: "#e0e0e0",
-    paddingBottom: 20,
-    paddingTop: 10,
+    paddingBottom: 4,
+    paddingTop: 4,
   },
   navTab: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 44,
     alignItems: "center",
-    paddingVertical: 6,
-  },
-  navTabActive: {
     borderTopWidth: 2,
-    borderTopColor: "#000",
+    borderTopColor: "transparent",
+    justifyContent: "center",
+    paddingHorizontal: 2,
+  },
+  navTabContent: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 1,
+    width: "100%",
+  },
+  navTabIcon: {
+    fontSize: 14,
+    lineHeight: 18,
   },
   navTabText: {
     fontSize: 10,
-    color: "#999",
     fontWeight: "500",
     textAlign: "center",
-  },
-  navTabTextActive: {
-    color: "#000",
-    fontWeight: "700",
+    lineHeight: 14,
+    width: "100%",
   },
 
   // ── Typography ───────────────────────────────────
@@ -2706,7 +3173,6 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     textAlign: "center",
-    color: "#999",
     fontSize: 15,
     marginTop: 40,
   },
@@ -2729,19 +3195,16 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 18,
     fontWeight: "bold",
-    color: "#333",
   },
   dashboardAmount: {
     fontSize: 32,
     fontWeight: "bold",
     marginTop: 8,
-    color: "#111",
   },
   dashboardInfo: {
     fontSize: 16,
     fontWeight: "600",
     marginTop: 8,
-    color: "#444",
   },
 
   // ── Collection Pills ─────────────────────────────
@@ -2759,13 +3222,11 @@ const styles = StyleSheet.create({
   },
   collectionPillLabel: {
     fontSize: 13,
-    color: "#666",
     fontWeight: "600",
   },
   collectionPillAmount: {
     fontSize: 18,
     fontWeight: "bold",
-    color: "#111",
     marginTop: 4,
   },
 
@@ -2860,7 +3321,6 @@ const styles = StyleSheet.create({
   serviceName: {
     fontSize: 16,
     fontWeight: "600",
-    color: "#333",
   },
   servicePrice: {
     fontSize: 14,
@@ -2908,7 +3368,6 @@ const styles = StyleSheet.create({
   serviceBreakdownName: {
     fontSize: 15,
     fontWeight: "600",
-    color: "#333",
   },
   serviceBreakdownCount: {
     fontSize: 15,
@@ -2950,6 +3409,27 @@ const styles = StyleSheet.create({
   cancelButton: {
     backgroundColor: "#6c757d",
   },
+  pdfLanguageOptions: {
+    width: "100%",
+    gap: 8,
+  },
+  pdfLanguageOption: {
+    width: "100%",
+    minHeight: 52,
+    padding: 12,
+    borderWidth: 1,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pdfLanguageOptionText: {
+    width: "100%",
+    fontSize: 16,
+    lineHeight: 24,
+    fontWeight: "600",
+    textAlign: "center",
+    flexShrink: 0,
+  },
 
   // ── Worker Cards ─────────────────────────────────
   workerCard: {
@@ -2966,12 +3446,10 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   inactiveBadge: {
-    color: "#999",
     fontStyle: "italic",
   },
   workerSubText: {
     fontSize: 12,
-    color: "#888",
     marginTop: 3,
   },
   workerAmount: {
@@ -2997,11 +3475,9 @@ const styles = StyleSheet.create({
   statNumber: {
     fontSize: 28,
     fontWeight: "bold",
-    color: "#333",
   },
   statLabel: {
     fontSize: 14,
-    color: "#666",
     marginTop: 4,
   },
   statDivider: {
@@ -3064,7 +3540,6 @@ const styles = StyleSheet.create({
   separatorText: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#999",
     letterSpacing: 0.5,
   },
   emptyStateCard: {
@@ -3077,12 +3552,10 @@ const styles = StyleSheet.create({
   emptyStateText: {
     fontSize: 18,
     fontWeight: "bold",
-    color: "#999",
     marginBottom: 8,
   },
   emptyStateSubText: {
     fontSize: 14,
-    color: "#bbb",
   },
   viewAllButton: {
     marginTop: 10,
@@ -3090,7 +3563,6 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   viewAllText: {
-    color: "#000",
     fontSize: 15,
     fontWeight: "600",
   },
@@ -3102,7 +3574,6 @@ const styles = StyleSheet.create({
   },
   sectionSubText: {
     fontSize: 13,
-    color: "#666",
     marginBottom: 8,
   },
   latestTransactionRow: {
@@ -3110,7 +3581,6 @@ const styles = StyleSheet.create({
   },
   latestTransactionText: {
     fontSize: 15,
-    color: "#555",
   },
   transactionCard: {
     backgroundColor: "#fff",
@@ -3122,12 +3592,10 @@ const styles = StyleSheet.create({
   },
   transactionTime: {
     fontSize: 13,
-    color: "#888",
     marginBottom: 6,
   },
   transactionService: {
     fontSize: 15,
-    color: "#333",
     marginTop: 4,
     marginBottom: 8,
   },
@@ -3143,7 +3611,6 @@ const styles = StyleSheet.create({
   },
   transactionMode: {
     fontSize: 14,
-    color: "#666",
     fontWeight: "600",
   },
   settlementCard: {
@@ -3173,16 +3640,13 @@ const styles = StyleSheet.create({
   expenseCategory: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#333",
   },
   expenseNote: {
     fontSize: 13,
-    color: "#666",
     marginTop: 2,
   },
   expenseDate: {
     fontSize: 11,
-    color: "#aaa",
     marginTop: 3,
   },
   expenseRight: {
@@ -3202,6 +3666,44 @@ const styles = StyleSheet.create({
   },
 
   // ── Reports ──────────────────────────────────────
+  reportDateFilter: {
+    backgroundColor: "#fff",
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  reportDateRangeFields: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    marginTop: 10,
+  },
+  reportDateRangeField: {
+    flex: 1,
+    flexBasis: 130,
+    gap: 6,
+  },
+  reportDateRangeLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  reportDateRangeInput: {
+    height: 46,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    fontSize: 14,
+  },
+  reportDateRangeClear: {
+    alignSelf: "flex-end",
+    paddingTop: 10,
+  },
+  reportDateRangeError: {
+    marginTop: 8,
+    color: "#b42318",
+    fontSize: 13,
+  },
   reportCard: {
     backgroundColor: "#fff",
     padding: 14,
@@ -3231,7 +3733,6 @@ const styles = StyleSheet.create({
   },
   reportExpenseCategory: {
     fontSize: 13,
-    color: "#555",
     flex: 1,
   },
   reportExpenseAmount: {
@@ -3268,7 +3769,6 @@ const styles = StyleSheet.create({
     width: 36,
     fontSize: 13,
     fontWeight: "600",
-    color: "#444",
   },
   trendBarBg: {
     flex: 1,
@@ -3287,7 +3787,6 @@ const styles = StyleSheet.create({
     width: 64,
     fontSize: 13,
     fontWeight: "600",
-    color: "#333",
     textAlign: "right",
   },
 });
