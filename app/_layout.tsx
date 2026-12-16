@@ -6,6 +6,7 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { AuthProvider, useAuth } from "@/src/auth/authContext";
+import { getAuthRouteGuards } from "@/src/auth/routeAccess";
 import {
   LocalizationProvider,
   useLocalization,
@@ -20,6 +21,7 @@ function AppShell() {
   const { colors, resolvedTheme } = useAppTheme();
   const { t } = useLocalization();
   const { status } = useAuth();
+  const routeGuards = getAuthRouteGuards(status);
   const pathname = usePathname();
   const router = useRouter();
   const [requestedProtectedPath] = useState(() =>
@@ -51,18 +53,18 @@ function AppShell() {
       >
         <Stack>
           <Stack.Protected
-            guard={status === "authenticated" || status === "loading"}
+            guard={routeGuards.protectedRoutes}
           >
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           </Stack.Protected>
-          <Stack.Protected guard={status === "authenticated"}>
+          <Stack.Protected guard={routeGuards.modal}>
             <Stack.Screen
               name="modal"
               options={{ presentation: "modal", title: t("modalTitle") }}
             />
           </Stack.Protected>
           <Stack.Protected
-            guard={status === "unauthenticated" || status === "error"}
+            guard={routeGuards.login}
           >
             <Stack.Screen name="login" options={{ headerShown: false }} />
           </Stack.Protected>

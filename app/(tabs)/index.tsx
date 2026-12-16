@@ -27,19 +27,17 @@ import {
 import { ThemedText as Text } from "@/components/themed-text";
 import { downloadDailyReportPdf } from "@/src/utils/daily-report-pdf";
 import { tryResolveReportDate } from "@/src/utils/daily-report-pdf-content";
+import {
+  DEFAULT_SERVICES,
+  normalizeStoredServices,
+  type ServiceRecord as Service,
+} from "@/src/utils/service-storage";
 
 // Worker type definition
 interface Worker {
   id: string;
   name: string;
   active: boolean;
-}
-
-// V8.6 - Service type definition
-interface Service {
-  id: string;
-  name: string;
-  price: number;
 }
 
 const PDF_LANGUAGE_OPTIONS: {
@@ -530,15 +528,7 @@ export default function HomeScreen() {
 
   // V8.6 - Initialize default services if none exist
   const initializeDefaultServices = useCallback(async () => {
-    const defaultServices: Service[] = [
-      { id: "1", name: "Hair Cut", price: 150 },
-      { id: "2", name: "Beard", price: 80 },
-      { id: "3", name: "Facial", price: 500 },
-      { id: "4", name: "Bleach", price: 300 },
-      { id: "5", name: "Hair Treatment", price: 700 },
-      { id: "6", name: "Hair Color", price: 600 },
-      { id: "7", name: "Head Massage", price: 200 },
-    ];
+    const defaultServices = DEFAULT_SERVICES.map((service) => ({ ...service }));
 
     await AsyncStorage.setItem("services", JSON.stringify(defaultServices));
     return defaultServices;
@@ -836,30 +826,9 @@ export default function HomeScreen() {
       let loadedServices: Service[] = [];
 
       if (!savedServices) {
-        // First launch - create default services
         loadedServices = await initializeDefaultServices();
       } else {
-        const parsedServices = JSON.parse(savedServices);
-
-        // Check if old format (array of strings)
-        if (
-          parsedServices.length > 0 &&
-          typeof parsedServices[0] === "string"
-        ) {
-          // Old format detected - reinitialize with defaults
-          console.log(
-            "Old service format detected, migrating to new format...",
-          );
-          loadedServices = await initializeDefaultServices();
-        } else {
-          // New format - just ensure all fields exist
-          loadedServices = parsedServices.map((s: any) => ({
-            id: s.id || Date.now().toString() + Math.random(),
-            name: s.name,
-            price: s.price || 100, // Default price if missing
-          }));
-        }
-
+        loadedServices = normalizeStoredServices(JSON.parse(savedServices));
         await AsyncStorage.setItem("services", JSON.stringify(loadedServices));
       }
 

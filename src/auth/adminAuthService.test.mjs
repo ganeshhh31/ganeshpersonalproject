@@ -50,7 +50,13 @@ describe("admin authentication service", () => {
     const storedData = new Map([
       ["workers", '[{"name":"Existing worker"}]'],
       ["services", '[{"name":"Custom service"}]'],
+      ["transactions", '[{"service":"Custom service","amount":275}]'],
       ["reports", '[{"date":"2026-01-01"}]'],
+      ["dayClosed", "true"],
+      ["settlements", '[{"worker":"Existing worker","amount":137.5}]'],
+      ["expenses", '[{"category":"Rent","amount":5000}]'],
+      ["appLanguage", "mr"],
+      ["appTheme", "dark"],
     ]);
     const originalSalonData = new Map(storedData);
     const sessionKey = "pankajOS.adminSession.v1";

@@ -12,12 +12,9 @@ import {
   type AdminLoginResult,
 } from "./adminAuthService";
 import { adminSessionStore } from "./adminSessionStore";
+import type { AuthStatus } from "./routeAccess";
 
-export type AuthStatus =
-  | "loading"
-  | "authenticated"
-  | "unauthenticated"
-  | "error";
+export type { AuthStatus } from "./routeAccess";
 
 interface AuthContextValue {
   status: AuthStatus;
