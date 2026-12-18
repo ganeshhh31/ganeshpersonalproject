@@ -40,7 +40,24 @@ export const validateSalonBackup = (value: unknown): value is SalonBackup => {
     return false;
   }
 
-  return Object.entries(backup.data).every(([key, item]) => {
+  const data = backup.data as Record<string, unknown>;
+  const requiredArrayKeys = [
+    "workers",
+    "services",
+    "transactions",
+    "expenses",
+    "reports",
+    "settlements",
+  ] as const;
+  if (
+    requiredArrayKeys.some(
+      (key) => !Object.prototype.hasOwnProperty.call(data, key),
+    )
+  ) {
+    return false;
+  }
+
+  return Object.entries(data).every(([key, item]) => {
     if (!SALON_BACKUP_KEYS.some((allowedKey) => allowedKey === key)) {
       return false;
     }

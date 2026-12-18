@@ -24,7 +24,7 @@ export type DailyReportPdfRecord = {
 };
 
 export type DailyReportPdfLabels = {
-  locale: "en-IN" | "mr-IN";
+  locale: "en-IN" | "mr-IN" | "hi-IN";
   projectName: string;
   salonName: string;
   dailyBusinessReport: string;

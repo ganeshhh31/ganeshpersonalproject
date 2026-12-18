@@ -9,7 +9,8 @@ const getAppLanguagePdfLabels = (
   const source = translations[language];
 
   return {
-    locale: language === "en" ? "en-IN" : "mr-IN",
+    locale:
+      language === "en" ? "en-IN" : language === "hi" ? "hi-IN" : "mr-IN",
     projectName: source.projectTitle,
     salonName: source.salonTitle,
     dailyBusinessReport: source.dailyBusinessReport,

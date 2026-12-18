@@ -97,6 +97,10 @@ export async function downloadRangeReportPdf(
   if (!directory) throw new Error("The app documents directory is not available.");
   const filename = `pankaj-os-reports-${start}-${end}.pdf`;
   const savedUri = `${directory}${filename}`;
+  const existing = await FileSystem.getInfoAsync(savedUri);
+  if (existing.exists) {
+    await FileSystem.deleteAsync(savedUri, { idempotent: true });
+  }
   await FileSystem.copyAsync({ from: temporaryUri, to: savedUri });
 
   if (Platform.OS === "android") {
@@ -110,11 +114,19 @@ export async function downloadRangeReportPdf(
       });
       return;
     } catch (error) {
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(savedUri, { mimeType: "application/pdf", dialogTitle: labels.title });
-        return;
+      try {
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(savedUri, { mimeType: "application/pdf", dialogTitle: labels.title });
+          return;
+        }
+      } catch (shareError) {
+        throw new Error(
+          `PDF was created but could not be opened or shared: ${String(shareError)}`,
+        );
       }
-      throw error;
+      throw new Error(
+        `PDF was created but could not be opened and sharing is unavailable: ${String(error)}`,
+      );
     }
   }
   if (await Sharing.isAvailableAsync()) {

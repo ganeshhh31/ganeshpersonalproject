@@ -6,6 +6,7 @@ import * as Sharing from "expo-sharing";
 import React, { useState } from "react";
 import {
   Alert,
+  DeviceEventEmitter,
   Platform,
   Pressable,
   ScrollView,
@@ -106,15 +107,22 @@ export default function SettingsScreen() {
       const data: SalonBackup["data"] = {};
       for (const key of SALON_BACKUP_KEYS) {
         const stored = await AsyncStorage.getItem(key);
-        if (stored === null) continue;
         if (ARRAY_BACKUP_KEYS.has(key)) {
-          const parsed = JSON.parse(stored);
-          if (!Array.isArray(parsed)) {
-            throw new Error(`Invalid stored array: ${key}`);
+          if (stored !== null) {
+            const parsed = JSON.parse(stored);
+            if (!Array.isArray(parsed)) {
+              throw new Error(`Invalid stored array: ${key}`);
+            }
+            data[key] = parsed;
+          } else {
+            data[key] = [];
           }
-          data[key] = parsed;
-        } else {
+        } else if (stored !== null) {
           data[key] = stored;
+        } else if (key === "dayClosed") {
+          data[key] = "false";
+        } else {
+          continue;
         }
       }
 
@@ -189,6 +197,7 @@ export default function SettingsScreen() {
                     : String(value),
                 );
               }
+              DeviceEventEmitter.emit("pankaj:salon-data-restored");
               Alert.alert(t("success"), t("backupRestoreSuccess"));
             } catch (error) {
               console.error("Could not restore salon backup", error);

@@ -17,6 +17,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  DeviceEventEmitter,
   Modal,
   ScrollView,
   StyleSheet,
@@ -36,7 +37,13 @@ import {
   sumRecordsMoney,
 } from "@/src/utils/financial";
 import { parseStoredLocalDate } from "@/src/utils/date";
-import { deduplicateById, parseJsonArray } from "@/src/utils/storage";
+import {
+  deduplicateById,
+  parseJsonArray,
+  safelyCloseDay,
+  safelyStartNewDay,
+  type KeyValueStore,
+} from "@/src/utils/storage";
 import {
   DEFAULT_SERVICES,
   normalizeStoredServices,
@@ -850,11 +857,26 @@ export default function HomeScreen() {
       if (!savedServices) {
         loadedServices = await initializeDefaultServices();
       } else {
-        loadedServices = normalizeStoredServices(JSON.parse(savedServices));
-        await AsyncStorage.setItem("services", JSON.stringify(loadedServices));
+        const parsedServices = parseJsonArray(savedServices);
+        if (parsedServices === null) {
+          console.error(
+            "Stored services JSON is invalid or not an array; leaving stored data untouched.",
+          );
+        } else {
+          try {
+            loadedServices = normalizeStoredServices(parsedServices);
+            await AsyncStorage.setItem(
+              "services",
+              JSON.stringify(loadedServices),
+            );
+            setServices(loadedServices);
+          } catch (error) {
+            console.error("Stored services data could not be normalized", error);
+          }
+        }
       }
 
-      setServices(loadedServices);
+      if (!savedServices) setServices(loadedServices);
 
       // Set default selected service
       // V8.5 - Load workers
@@ -864,16 +886,23 @@ export default function HomeScreen() {
       if (!savedWorkers) {
         loadedWorkers = await initializeDefaultWorkers();
       } else {
-        const parsedWorkers = JSON.parse(savedWorkers);
-        loadedWorkers = parsedWorkers.map((w: any) => ({
-          id: w.id || Date.now().toString() + Math.random(),
-          name: w.name || w,
-          active: w.active ?? true,
-        }));
-        await AsyncStorage.setItem("workers", JSON.stringify(loadedWorkers));
+        const parsedWorkers = parseJsonArray(savedWorkers);
+        if (parsedWorkers === null) {
+          console.error(
+            "Stored workers JSON is invalid or not an array; leaving stored data untouched.",
+          );
+        } else {
+          loadedWorkers = parsedWorkers.map((w: any) => ({
+            id: w.id || Date.now().toString() + Math.random(),
+            name: w.name || w,
+            active: w.active ?? true,
+          }));
+          await AsyncStorage.setItem("workers", JSON.stringify(loadedWorkers));
+          setWorkers(loadedWorkers);
+        }
       }
 
-      setWorkers(loadedWorkers);
+      if (!savedWorkers) setWorkers(loadedWorkers);
 
       // Load transactions
       const saved = await AsyncStorage.getItem("transactions");
@@ -888,10 +917,6 @@ export default function HomeScreen() {
           console.error(
             "Stored transactions JSON is invalid or not an array; leaving stored data untouched.",
           );
-          setTransactions([]);
-          setTotalCollection(0);
-          setCashTotal(0);
-          setUpiTotal(0);
         } else {
           const normalized = deduplicateById(
             parsed.map(normalizeTransaction),
@@ -925,10 +950,12 @@ export default function HomeScreen() {
         } else {
           setReports(parsedReports);
         }
+      } else {
+        setReports([]);
       }
 
       const savedDayClosed = await AsyncStorage.getItem("dayClosed");
-      if (savedDayClosed === "true") setDayClosed(true);
+      setDayClosed(savedDayClosed === "true");
 
       const savedSettlements = await AsyncStorage.getItem("settlements");
       if (savedSettlements !== null) {
@@ -940,6 +967,8 @@ export default function HomeScreen() {
         } else {
           setSettlements(parsedSettlements);
         }
+      } else {
+        setSettlements([]);
       }
 
       const savedExpenses = await AsyncStorage.getItem("expenses");
@@ -952,6 +981,8 @@ export default function HomeScreen() {
         } else {
           setExpenses(parsedExpenses);
         }
+      } else {
+        setExpenses([]);
       }
     } catch (error) {
       console.log(error);
@@ -985,8 +1016,15 @@ export default function HomeScreen() {
         void loadAllData();
       }
     });
+    const restoreSubscription = DeviceEventEmitter.addListener(
+      "pankaj:salon-data-restored",
+      () => void loadAllData(),
+    );
 
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      restoreSubscription.remove();
+    };
   }, [authStatus, loadAllData]);
 
   const saveTransaction = async () => {
@@ -1237,18 +1275,21 @@ export default function HomeScreen() {
             };
 
             const updatedReports = [report, ...reports];
-            setReports(updatedReports);
-            await AsyncStorage.setItem(
-              "reports",
-              JSON.stringify(updatedReports),
-            );
-            await AsyncStorage.removeItem("transactions");
-            setTransactions([]);
-            setTotalCollection(0);
-            setCashTotal(0);
-            setUpiTotal(0);
-            await AsyncStorage.setItem("dayClosed", "true");
-            setDayClosed(true);
+            try {
+              await safelyCloseDay(
+                AsyncStorage as unknown as KeyValueStore,
+                JSON.stringify(updatedReports),
+              );
+              setReports(updatedReports);
+              setTransactions([]);
+              setTotalCollection(0);
+              setCashTotal(0);
+              setUpiTotal(0);
+              setDayClosed(true);
+            } catch (error) {
+              console.error("Could not close day safely", error);
+              Alert.alert(t("error"), t("saveFailed"));
+            }
           },
         },
       ],
@@ -1256,10 +1297,14 @@ export default function HomeScreen() {
   };
 
   const startNewDay = async () => {
-    await AsyncStorage.removeItem("dayClosed");
-    await AsyncStorage.removeItem("settlements");
-    setSettlements([]);
-    setDayClosed(false);
+    try {
+      await safelyStartNewDay(AsyncStorage as unknown as KeyValueStore);
+      setSettlements([]);
+      setDayClosed(false);
+    } catch (error) {
+      console.error("Could not start new day safely", error);
+      Alert.alert(t("error"), t("saveFailed"));
+    }
   };
 
   const downloadSelectedReport = async (language: DailyReportPdfLanguage) => {
@@ -2675,7 +2720,7 @@ export default function HomeScreen() {
               disabled={isExportingReport}
               style={[
                 styles.pdfDownloadButton,
-                { backgroundColor: colors.tint },
+                { backgroundColor: isDark ? "#2563eb" : colors.tint },
                 isExportingReport && styles.pdfDownloadButtonDisabled,
               ]}
               onPress={choosePdfLanguage}
@@ -2966,7 +3011,7 @@ export default function HomeScreen() {
                 : t("clearDateFilter")}
             </Text>
             <View style={styles.reportFilterActions}>
-              <TouchableOpacity accessibilityRole="button" onPress={() => setIsReportsCalendarVisible(true)} style={[styles.reportCalendarButton, { backgroundColor: colors.tint }]}>
+              <TouchableOpacity accessibilityRole="button" onPress={() => setIsReportsCalendarVisible(true)} style={[styles.reportCalendarButton, { backgroundColor: isDark ? "#2563eb" : colors.tint }]}>
                 <Text style={styles.buttonText}>{t("calendar")}</Text>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" onPress={() => { setReportDateFrom(""); setReportDateTo(""); }} style={[styles.reportCalendarButton, { borderColor: colors.border, borderWidth: 1 }]}>
@@ -2975,8 +3020,8 @@ export default function HomeScreen() {
             </View>
             <View style={styles.reportSortRow}>
               {(["newest", "oldest"] as const).map((sort) => (
-                <TouchableOpacity key={sort} onPress={() => setReportSort(sort)} style={[styles.reportSortButton, { borderColor: colors.border, backgroundColor: reportSort === sort ? colors.tint : "transparent" }]}>
-                  <Text style={{ color: reportSort === sort ? (colors.tint === "#fff" ? "#111" : "#fff") : colors.text }}>{sort === "newest" ? t("newest") : t("oldest")}</Text>
+                <TouchableOpacity key={sort} onPress={() => setReportSort(sort)} style={[styles.reportSortButton, { borderColor: colors.border, backgroundColor: reportSort === sort ? (isDark ? "#2563eb" : colors.tint) : "transparent" }]}>
+                  <Text style={{ color: reportSort === sort ? "#fff" : colors.text }}>{sort === "newest" ? t("newest") : t("oldest")}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -3004,7 +3049,7 @@ export default function HomeScreen() {
                   setIsExportingRangePdf(false);
                 }
               }}
-              style={[styles.reportCalendarButton, { backgroundColor: colors.tint, marginTop: 8, opacity: isExportingRangePdf ? 0.7 : 1 }]}
+              style={[styles.reportCalendarButton, { backgroundColor: isDark ? "#2563eb" : colors.tint, marginTop: 8, opacity: isExportingRangePdf ? 0.7 : 1 }]}
             >
               <Text style={styles.buttonText}>{isExportingRangePdf ? t("generatingPdf") : t("downloadPdf")}</Text>
             </TouchableOpacity>
