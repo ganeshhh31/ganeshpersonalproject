@@ -12,8 +12,11 @@ describe("salon backup validation", () => {
         createdAt: "2026-12-18T00:00:00.000Z",
         data: {
           workers: [],
+          services: [],
           transactions: [],
+          expenses: [],
           reports: [],
+          settlements: [],
           dayClosed: "true",
         },
       }),
