@@ -1,6 +1,7 @@
 const en = {
   languageEnglish: "English",
   languageMarathi: "मराठी",
+  languageHindi: "हिन्दी",
   switchLanguage: "Switch Language",
   moreTab: "More",
   settingsTitle: "Settings",
@@ -145,6 +146,13 @@ const en = {
   toDate: "To",
   dateFormatPlaceholder: "YYYY-MM-DD",
   clearDateFilter: "Clear date filter",
+  calendar: "Calendar",
+  singleDate: "Single date",
+  dateRange: "Date range",
+  newest: "Newest",
+  oldest: "Oldest",
+  downloadPdf: "Download PDF",
+  apply: "Apply",
   invalidDateRange:
     "Enter valid dates (YYYY-MM-DD) and make sure From is not after To.",
   noReportsInDateRange: "No reports found for this date range.",

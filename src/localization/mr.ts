@@ -1,6 +1,7 @@
 const mr = {
   languageEnglish: "English",
   languageMarathi: "मराठी",
+  languageHindi: "हिन्दी",
   switchLanguage: "भाषा बदला",
   moreTab: "अधिक",
   settingsTitle: "सेटिंग्ज",
@@ -146,6 +147,13 @@ const mr = {
   toDate: "पर्यंत",
   dateFormatPlaceholder: "YYYY-MM-DD",
   clearDateFilter: "तारीख फिल्टर काढा",
+  calendar: "कॅलेंडर",
+  singleDate: "एक तारीख",
+  dateRange: "तारीख श्रेणी",
+  newest: "नवीनतम",
+  oldest: "सर्वात जुने",
+  downloadPdf: "PDF डाउनलोड करा",
+  apply: "लागू करा",
   invalidDateRange:
     "वैध तारखा YYYY-MM-DD या स्वरूपात भरा आणि 'पासून' तारीख 'पर्यंत' तारखेच्या नंतर नसावी.",
   noReportsInDateRange: "या तारीख श्रेणीत कोणतेही अहवाल नाहीत.",

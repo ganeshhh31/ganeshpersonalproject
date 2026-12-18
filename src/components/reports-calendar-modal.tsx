@@ -39,6 +39,14 @@ type Props = {
   };
   onCancel: () => void;
   onApply: (start: string, end: string) => void;
+  labels: {
+    title: string;
+    singleDate: string;
+    dateRange: string;
+    cancel: string;
+    apply: string;
+    invalidRange: string;
+  };
 };
 
 export default function ReportsCalendarModal({
@@ -49,6 +57,7 @@ export default function ReportsCalendarModal({
   colors,
   onCancel,
   onApply,
+  labels,
 }: Props) {
   const now = useMemo(() => new Date(), []);
   const [mode, setMode] = useState<"single" | "range">("range");
@@ -129,7 +138,7 @@ export default function ReportsCalendarModal({
             { backgroundColor: colors.background, borderColor: colors.border, width: Math.min(width - 24, 430) },
           ]}
         >
-          <ThemedText style={[styles.title, { color: colors.text }]}>Reports calendar</ThemedText>
+          <ThemedText style={[styles.title, { color: colors.text }]}>{labels.title}</ThemedText>
           <View style={styles.modeRow}>
             {(["single", "range"] as const).map((item) => (
               <Pressable
@@ -144,7 +153,7 @@ export default function ReportsCalendarModal({
                 ]}
               >
                 <ThemedText style={{ color: mode === item ? (colors.tint === "#fff" ? "#111" : "#fff") : colors.text }}>
-                  {item === "single" ? "Single date" : "Date range"}
+                  {item === "single" ? labels.singleDate : labels.dateRange}
                 </ThemedText>
               </Pressable>
             ))}
@@ -179,13 +188,13 @@ export default function ReportsCalendarModal({
               ),
             )}
           </View>
-          {invalid ? <ThemedText style={styles.error}>End date cannot be before start date.</ThemedText> : null}
+          {invalid ? <ThemedText style={styles.error}>{labels.invalidRange}</ThemedText> : null}
           <ThemedText style={[styles.selection, { color: colors.icon }]}>
             {mode === "single" ? start : `${start || "—"} → ${end || "—"}`}
           </ThemedText>
           <View style={styles.actions}>
-            <Pressable onPress={onCancel} style={[styles.action, { borderColor: colors.border }]}><ThemedText style={{ color: colors.text }}>Cancel</ThemedText></Pressable>
-            <Pressable onPress={apply} disabled={!!invalid} style={[styles.action, { backgroundColor: colors.tint, opacity: invalid ? 0.5 : 1 }]}><ThemedText style={{ color: colors.tint === "#fff" ? "#111" : "#fff" }}>Apply</ThemedText></Pressable>
+            <Pressable onPress={onCancel} style={[styles.action, { borderColor: colors.border }]}><ThemedText style={{ color: colors.text }}>{labels.cancel}</ThemedText></Pressable>
+            <Pressable onPress={apply} disabled={!!invalid} style={[styles.action, { backgroundColor: colors.tint, opacity: invalid ? 0.5 : 1 }]}><ThemedText style={{ color: colors.tint === "#fff" ? "#111" : "#fff" }}>{labels.apply}</ThemedText></Pressable>
           </View>
         </View>
       </View>

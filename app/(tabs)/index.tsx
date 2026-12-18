@@ -533,6 +533,8 @@ export default function HomeScreen() {
   const [isPdfLanguageDialogVisible, setIsPdfLanguageDialogVisible] =
     useState(false);
   const [isExportingRangePdf, setIsExportingRangePdf] = useState(false);
+  const [isSavingTransaction, setIsSavingTransaction] = useState(false);
+  const [isSavingExpense, setIsSavingExpense] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
   // V8.5 - Dynamic workers
@@ -988,12 +990,15 @@ export default function HomeScreen() {
   }, [authStatus, loadAllData]);
 
   const saveTransaction = async () => {
+    if (isSavingTransaction) return;
+    setIsSavingTransaction(true);
     const transactionAmount = parsePositiveAmount(amount);
     if (transactionAmount === null) {
       Alert.alert(
         t("invalidAmountTitle"),
         t("invalidAmountMessage"),
       );
+      setIsSavingTransaction(false);
       return;
     }
 
@@ -1026,6 +1031,7 @@ export default function HomeScreen() {
     } catch (error) {
       console.error("Failed to save transaction", error);
       Alert.alert(t("error"), t("saveFailed"));
+      setIsSavingTransaction(false);
       return;
     }
 
@@ -1045,13 +1051,17 @@ export default function HomeScreen() {
     }
     setPaymentMode("Cash");
     navigateTo("home");
+    setIsSavingTransaction(false);
   };
 
   // V8 — Save Expense
   const saveExpense = async () => {
+    if (isSavingExpense) return;
+    setIsSavingExpense(true);
     const numericAmount = parsePositiveAmount(expenseAmount);
     if (numericAmount === null) {
       Alert.alert(t("invalidAmountTitle"), t("invalidExpenseAmount"));
+      setIsSavingExpense(false);
       return;
     }
 
@@ -1076,6 +1086,7 @@ export default function HomeScreen() {
     } catch (error) {
       console.error("Failed to save expense", error);
       Alert.alert(t("error"), t("saveFailed"));
+      setIsSavingExpense(false);
       return;
     }
 
@@ -1091,6 +1102,7 @@ export default function HomeScreen() {
         category: localizeBuiltInExpenseCategory(newExpense.category, language),
       }),
     );
+    setIsSavingExpense(false);
   };
 
   // V8 — Delete Expense
@@ -1738,7 +1750,11 @@ export default function HomeScreen() {
             />
           </Picker>
 
-          <TouchableOpacity style={styles.saveButton} onPress={saveTransaction}>
+          <TouchableOpacity
+            disabled={isSavingTransaction}
+            style={[styles.saveButton, isSavingTransaction && { opacity: 0.65 }]}
+            onPress={saveTransaction}
+          >
             <Text style={styles.buttonText}>{t("saveTransaction")}</Text>
           </TouchableOpacity>
 
@@ -1958,7 +1974,11 @@ export default function HomeScreen() {
             placeholderTextColor="#aaa"
           />
 
-          <TouchableOpacity style={styles.saveButton} onPress={saveExpense}>
+          <TouchableOpacity
+            disabled={isSavingExpense}
+            style={[styles.saveButton, isSavingExpense && { opacity: 0.65 }]}
+            onPress={saveExpense}
+          >
             <Text style={styles.buttonText}>{t("saveExpense")}</Text>
           </TouchableOpacity>
 
@@ -2947,7 +2967,7 @@ export default function HomeScreen() {
             </Text>
             <View style={styles.reportFilterActions}>
               <TouchableOpacity accessibilityRole="button" onPress={() => setIsReportsCalendarVisible(true)} style={[styles.reportCalendarButton, { backgroundColor: colors.tint }]}>
-                <Text style={styles.buttonText}>Calendar</Text>
+                <Text style={styles.buttonText}>{t("calendar")}</Text>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" onPress={() => { setReportDateFrom(""); setReportDateTo(""); }} style={[styles.reportCalendarButton, { borderColor: colors.border, borderWidth: 1 }]}>
                 <Text style={{ color: colors.text }}>{t("clearDateFilter")}</Text>
@@ -2956,7 +2976,7 @@ export default function HomeScreen() {
             <View style={styles.reportSortRow}>
               {(["newest", "oldest"] as const).map((sort) => (
                 <TouchableOpacity key={sort} onPress={() => setReportSort(sort)} style={[styles.reportSortButton, { borderColor: colors.border, backgroundColor: reportSort === sort ? colors.tint : "transparent" }]}>
-                  <Text style={{ color: reportSort === sort ? (colors.tint === "#fff" ? "#111" : "#fff") : colors.text }}>{sort}</Text>
+                  <Text style={{ color: reportSort === sort ? (colors.tint === "#fff" ? "#111" : "#fff") : colors.text }}>{sort === "newest" ? t("newest") : t("oldest")}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -2966,11 +2986,14 @@ export default function HomeScreen() {
                 setIsExportingRangePdf(true);
                 try {
                   const mr = language === "mr";
+                  const hi = language === "hi";
                   await downloadRangeReportPdf(
                     filteredReports.map(({ report }) => report),
                     mr
                       ? { title: "अहवाल", period: "कालावधी", overallSummary: "एकूण सारांश", revenue: "महसूल", cash: "रोख", upi: "UPI", expenses: "खर्च", profit: "नफा", workerEarnings: "कामगार कमाई", worker: "कामगार", earnings: "कमाई", share: "हिस्सा", dateDetails: "दैनिक तपशील", services: "सेवा", noEntries: "नोंदी नाहीत" }
-                      : { title: "Reports", period: "Period", overallSummary: "Overall summary", revenue: "Revenue", cash: "Cash", upi: "UPI", expenses: "Expenses", profit: "Profit", workerEarnings: "Worker earnings", worker: "Worker", earnings: "Earnings", share: "Share", dateDetails: "Date-wise details", services: "Services", noEntries: "No entries" },
+                      : hi
+                        ? { title: "रिपोर्ट", period: "अवधि", overallSummary: "कुल सारांश", revenue: "आय", cash: "नकद", upi: "UPI", expenses: "खर्च", profit: "लाभ", workerEarnings: "कर्मचारी कमाई", worker: "कर्मचारी", earnings: "कमाई", share: "हिस्सा", dateDetails: "तिथि-वार विवरण", services: "सेवाएँ", noEntries: "कोई प्रविष्टि नहीं" }
+                        : { title: "Reports", period: "Period", overallSummary: "Overall summary", revenue: "Revenue", cash: "Cash", upi: "UPI", expenses: "Expenses", profit: "Profit", workerEarnings: "Worker earnings", worker: "Worker", earnings: "Earnings", share: "Share", dateDetails: "Date-wise details", services: "Services", noEntries: "No entries" },
                     reportDateFrom || formatLocalDateKey(new Date()),
                     reportDateTo || reportDateFrom || formatLocalDateKey(new Date()),
                   );
@@ -2983,7 +3006,7 @@ export default function HomeScreen() {
               }}
               style={[styles.reportCalendarButton, { backgroundColor: colors.tint, marginTop: 8, opacity: isExportingRangePdf ? 0.7 : 1 }]}
             >
-              <Text style={styles.buttonText}>{isExportingRangePdf ? t("generatingPdf") : "Download PDF"}</Text>
+              <Text style={styles.buttonText}>{isExportingRangePdf ? t("generatingPdf") : t("downloadPdf")}</Text>
             </TouchableOpacity>
           </View>
           <ReportsCalendarModal
@@ -2992,6 +3015,14 @@ export default function HomeScreen() {
             initialEnd={reportDateTo}
             locale={language === "mr" ? "mr-IN" : "en-IN"}
             colors={colors}
+            labels={{
+              title: t("filterReportsByDate"),
+              singleDate: t("singleDate"),
+              dateRange: t("dateRange"),
+              cancel: t("cancel"),
+              apply: t("apply"),
+              invalidRange: t("invalidDateRange"),
+            }}
             onCancel={() => setIsReportsCalendarVisible(false)}
             onApply={(start, end) => {
               setReportDateFrom(start);
