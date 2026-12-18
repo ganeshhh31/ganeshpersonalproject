@@ -327,7 +327,10 @@ export default function SettingsScreen() {
             onPress={handleLogout}
             style={[
               styles.logoutButton,
-              { backgroundColor: Colors[resolvedTheme].tint },
+              {
+                backgroundColor:
+                  resolvedTheme === "dark" ? "#2563eb" : Colors.light.tint,
+              },
               isLoggingOut && styles.logoutButtonDisabled,
             ]}
             testID="admin-logout-button"
@@ -354,7 +357,13 @@ export default function SettingsScreen() {
             accessibilityRole="button"
             disabled={isBackingUp}
             onPress={exportSalonData}
-            style={[styles.backupButton, { borderColor: Colors[resolvedTheme].tint }]}
+            style={[
+              styles.backupButton,
+              {
+                borderColor:
+                  resolvedTheme === "dark" ? "#60a5fa" : Colors.light.tint,
+              },
+            ]}
           >
             <ThemedText style={styles.backupButtonText}>
               {t("exportSalonData")}
@@ -364,7 +373,13 @@ export default function SettingsScreen() {
             accessibilityRole="button"
             disabled={isBackingUp}
             onPress={restoreSalonData}
-            style={[styles.backupButton, { borderColor: Colors[resolvedTheme].tint }]}
+            style={[
+              styles.backupButton,
+              {
+                borderColor:
+                  resolvedTheme === "dark" ? "#60a5fa" : Colors.light.tint,
+              },
+            ]}
           >
             <ThemedText style={styles.backupButtonText}>
               {t("restoreSalonData")}

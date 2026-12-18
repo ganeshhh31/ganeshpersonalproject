@@ -27,6 +27,9 @@ import {
 import { ThemedText as Text } from "@/components/themed-text";
 import { downloadDailyReportPdf } from "@/src/utils/daily-report-pdf";
 import { tryResolveReportDate } from "@/src/utils/daily-report-pdf-content";
+import ReportsCalendarModal from "@/src/components/reports-calendar-modal";
+import { downloadRangeReportPdf } from "@/src/utils/range-report-pdf";
+import { useRouter } from "expo-router";
 import {
   calculateWorkerShare,
   parseCurrencyAmount,
@@ -478,6 +481,7 @@ const RecentTransactionsSection = React.memo(
 RecentTransactionsSection.displayName = "RecentTransactionsSection";
 
 export default function HomeScreen() {
+  const router = useRouter();
   const { status: authStatus } = useAuth();
 
   // V8.6 - Dynamic services
@@ -523,9 +527,12 @@ export default function HomeScreen() {
   const [selectedReport, setSelectedReport] = useState<any>(null);
   const [reportDateFrom, setReportDateFrom] = useState("");
   const [reportDateTo, setReportDateTo] = useState("");
+  const [isReportsCalendarVisible, setIsReportsCalendarVisible] = useState(false);
+  const [reportSort, setReportSort] = useState<"newest" | "oldest">("newest");
   const [isExportingReport, setIsExportingReport] = useState(false);
   const [isPdfLanguageDialogVisible, setIsPdfLanguageDialogVisible] =
     useState(false);
+  const [isExportingRangePdf, setIsExportingRangePdf] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
   // V8.5 - Dynamic workers
@@ -1299,11 +1306,10 @@ export default function HomeScreen() {
     (reportDateFrom !== "" &&
       reportDateTo !== "" &&
       reportDateFrom > reportDateTo);
-  const filteredReports = useMemo(
-    () =>
-      reports
-        .map((report, index) => ({ report, index }))
-        .filter(({ report }) => {
+  const filteredReports = useMemo(() => {
+    const filtered = reports
+      .map((report, index) => ({ report, index }))
+      .filter(({ report }) => {
           if (isReportDateRangeInvalid) return false;
           if (!reportDateFrom && !reportDateTo) return true;
 
@@ -1315,9 +1321,13 @@ export default function HomeScreen() {
             (!reportDateFrom || reportDateKey >= reportDateFrom) &&
             (!reportDateTo || reportDateKey <= reportDateTo)
           );
-        }),
-    [reports, reportDateFrom, reportDateTo, isReportDateRangeInvalid],
-  );
+        });
+    return [...filtered].sort((a, b) => {
+      const aDate = tryResolveReportDate(a.report)?.getTime() ?? 0;
+      const bDate = tryResolveReportDate(b.report)?.getTime() ?? 0;
+      return reportSort === "newest" ? bDate - aDate : aDate - bDate;
+    });
+  }, [reports, reportDateFrom, reportDateTo, isReportDateRangeInvalid, reportSort]);
 
   const todayTransactions = useMemo(
     () => transactions.filter(isTodayTransaction).sort((a, b) => b.id - a.id),
@@ -1384,6 +1394,7 @@ export default function HomeScreen() {
         { key: "reports", icon: "📁", label: t("featureReports") },
         { key: "analytics", icon: "📊", label: t("featureAnalytics") },
         { key: "expenses", icon: "💰", label: t("featureExpenses") },
+        { key: "more", icon: "⚙️", label: t("moreTab") },
       ].map((tab) => (
         <TouchableOpacity
           key={tab.key}
@@ -1394,7 +1405,11 @@ export default function HomeScreen() {
             styles.navTab,
             activeTab === tab.key && { borderTopColor: colors.tint },
           ]}
-          onPress={() => navigateTo(tab.key)}
+          onPress={() =>
+            tab.key === "more"
+              ? router.push("/(tabs)/settings")
+              : navigateTo(tab.key)
+          }
         >
           <View style={styles.navTabContent}>
             <Text style={styles.navTabIcon}>{tab.icon}</Text>
@@ -1630,7 +1645,8 @@ export default function HomeScreen() {
             style={{
               color: colors.text,
               backgroundColor: colors.card,
-              height: 48,
+              height: 52,
+              fontSize: 16,
             }}
             dropdownIconColor={colors.icon}
             selectedValue={selectedWorker}
@@ -1642,7 +1658,7 @@ export default function HomeScreen() {
                 label={worker}
                 value={worker}
                 color={colors.text}
-                style={{ backgroundColor: colors.card }}
+                style={{ backgroundColor: colors.card, fontSize: 16 }}
               />
             ))}
           </Picker>
@@ -2920,83 +2936,69 @@ export default function HomeScreen() {
             </Text>
           </View>
 
-          <View
-            style={[
-              styles.reportDateFilter,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Text style={[styles.cardTitle, { color: colors.text }]}>
-              {t("filterReportsByDate")}
+          <View style={[styles.reportDateFilter, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>{t("filterReportsByDate")}</Text>
+            <Text style={[styles.dashboardInfo, { color: colors.icon }]}>
+              {reportDateFrom
+                ? reportDateTo && reportDateTo !== reportDateFrom
+                  ? `${reportDateFrom} → ${reportDateTo}`
+                  : reportDateFrom
+                : t("clearDateFilter")}
             </Text>
-            <View style={styles.reportDateRangeFields}>
-              <View style={styles.reportDateRangeField}>
-                <Text style={[styles.reportDateRangeLabel, { color: colors.text }]}>
-                  {t("fromDate")}
-                </Text>
-                <TextInput
-                  accessibilityLabel={t("fromDate")}
-                  value={reportDateFrom}
-                  onChangeText={setReportDateFrom}
-                  placeholder={t("dateFormatPlaceholder")}
-                  placeholderTextColor={colors.icon}
-                  maxLength={10}
-                  style={[
-                    styles.reportDateRangeInput,
-                    {
-                      backgroundColor: colors.background,
-                      borderColor: colors.border,
-                      color: colors.text,
-                    },
-                  ]}
-                />
-              </View>
-              <View style={styles.reportDateRangeField}>
-                <Text style={[styles.reportDateRangeLabel, { color: colors.text }]}>
-                  {t("toDate")}
-                </Text>
-                <TextInput
-                  accessibilityLabel={t("toDate")}
-                  value={reportDateTo}
-                  onChangeText={setReportDateTo}
-                  placeholder={t("dateFormatPlaceholder")}
-                  placeholderTextColor={colors.icon}
-                  maxLength={10}
-                  style={[
-                    styles.reportDateRangeInput,
-                    {
-                      backgroundColor: colors.background,
-                      borderColor: colors.border,
-                      color: colors.text,
-                    },
-                  ]}
-                />
-              </View>
+            <View style={styles.reportFilterActions}>
+              <TouchableOpacity accessibilityRole="button" onPress={() => setIsReportsCalendarVisible(true)} style={[styles.reportCalendarButton, { backgroundColor: colors.tint }]}>
+                <Text style={styles.buttonText}>Calendar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" onPress={() => { setReportDateFrom(""); setReportDateTo(""); }} style={[styles.reportCalendarButton, { borderColor: colors.border, borderWidth: 1 }]}>
+                <Text style={{ color: colors.text }}>{t("clearDateFilter")}</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.reportSortRow}>
+              {(["newest", "oldest"] as const).map((sort) => (
+                <TouchableOpacity key={sort} onPress={() => setReportSort(sort)} style={[styles.reportSortButton, { borderColor: colors.border, backgroundColor: reportSort === sort ? colors.tint : "transparent" }]}>
+                  <Text style={{ color: reportSort === sort ? (colors.tint === "#fff" ? "#111" : "#fff") : colors.text }}>{sort}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
             <TouchableOpacity
-              accessibilityRole="button"
-              onPress={() => {
-                setReportDateFrom("");
-                setReportDateTo("");
+              disabled={isExportingRangePdf || isReportDateRangeInvalid || filteredReports.length === 0}
+              onPress={async () => {
+                setIsExportingRangePdf(true);
+                try {
+                  const mr = language === "mr";
+                  await downloadRangeReportPdf(
+                    filteredReports.map(({ report }) => report),
+                    mr
+                      ? { title: "अहवाल", period: "कालावधी", overallSummary: "एकूण सारांश", revenue: "महसूल", cash: "रोख", upi: "UPI", expenses: "खर्च", profit: "नफा", workerEarnings: "कामगार कमाई", worker: "कामगार", earnings: "कमाई", share: "हिस्सा", dateDetails: "दैनिक तपशील", services: "सेवा", noEntries: "नोंदी नाहीत" }
+                      : { title: "Reports", period: "Period", overallSummary: "Overall summary", revenue: "Revenue", cash: "Cash", upi: "UPI", expenses: "Expenses", profit: "Profit", workerEarnings: "Worker earnings", worker: "Worker", earnings: "Earnings", share: "Share", dateDetails: "Date-wise details", services: "Services", noEntries: "No entries" },
+                    reportDateFrom || formatLocalDateKey(new Date()),
+                    reportDateTo || reportDateFrom || formatLocalDateKey(new Date()),
+                  );
+                } catch (error) {
+                  console.error("Could not generate range PDF", error);
+                  Alert.alert(t("error"), t("pdfGenerationFailed"));
+                } finally {
+                  setIsExportingRangePdf(false);
+                }
               }}
-              style={styles.reportDateRangeClear}
+              style={[styles.reportCalendarButton, { backgroundColor: colors.tint, marginTop: 8, opacity: isExportingRangePdf ? 0.7 : 1 }]}
             >
-              <Text style={{ color: colors.tint }}>{t("clearDateFilter")}</Text>
+              <Text style={styles.buttonText}>{isExportingRangePdf ? t("generatingPdf") : "Download PDF"}</Text>
             </TouchableOpacity>
-            {isReportDateRangeInvalid && (
-              <Text
-                style={[
-                  styles.reportDateRangeError,
-                  { color: isDark ? "#ff8a80" : "#b42318" },
-                ]}
-              >
-                {t("invalidDateRange")}
-              </Text>
-            )}
           </View>
+          <ReportsCalendarModal
+            visible={isReportsCalendarVisible}
+            initialStart={reportDateFrom}
+            initialEnd={reportDateTo}
+            locale={language === "mr" ? "mr-IN" : "en-IN"}
+            colors={colors}
+            onCancel={() => setIsReportsCalendarVisible(false)}
+            onApply={(start, end) => {
+              setReportDateFrom(start);
+              setReportDateTo(end);
+              setIsReportsCalendarVisible(false);
+            }}
+          />
 
           {isReportDateRangeInvalid ? null : filteredReports.length === 0 ? (
             <Text style={styles.emptyText}>
@@ -3736,6 +3738,33 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 8,
   },
+  reportFilterActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 10,
+  },
+  reportCalendarButton: {
+    minHeight: 44,
+    minWidth: 120,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  reportSortRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 10,
+  },
+  reportSortButton: {
+    flex: 1,
+    minHeight: 40,
+    borderWidth: 1,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   reportDateRangeFields: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -3773,15 +3802,20 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginBottom: 8,
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "flex-start",
+    gap: 8,
   },
   reportRight: {
     alignItems: "flex-end",
+    marginLeft: "auto",
   },
   reportDate: {
     fontSize: 15,
     fontWeight: "700",
+    lineHeight: 22,
+    flexShrink: 1,
   },
   reportAmount: {
     fontSize: 17,

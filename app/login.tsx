@@ -279,9 +279,12 @@ export default function LoginScreen() {
                 accessibilityState={{ busy: isSubmitting, disabled: isSubmitting }}
                 disabled={isSubmitting}
                 onPress={handleLogin}
-                style={[
+                style={({ pressed }) => [
                   styles.primaryButton,
-                  { backgroundColor: colors.tint },
+                  resolvedTheme === "dark"
+                    ? { backgroundColor: "#2563eb" }
+                    : { backgroundColor: colors.tint },
+                  pressed && styles.pressedButton,
                   isSubmitting && styles.disabledButton,
                 ]}
                 testID="admin-login-submit"
@@ -449,8 +452,9 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   disabledButton: {
-    opacity: 0.7,
+    opacity: 0.55,
   },
+  pressedButton: { opacity: 0.82 },
   demoNotice: {
     flexDirection: "row",
     alignItems: "flex-start",

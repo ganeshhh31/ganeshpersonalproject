@@ -1,4 +1,4 @@
-import { Tabs } from "expo-router";
+import { Tabs, useSegments } from "expo-router";
 import React from "react";
 import { HapticTab } from "@/components/haptic-tab";
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -8,6 +8,8 @@ import { useAppTheme } from "@/src/theme/themeContext";
 export default function TabLayout() {
   const { colors } = useAppTheme();
   const { t } = useLocalization();
+  const segments = useSegments() as string[];
+  const isIndex = segments.includes("index") || segments.at(-1) === "(tabs)";
 
   return (
     <Tabs
@@ -17,6 +19,7 @@ export default function TabLayout() {
         tabBarStyle: {
           backgroundColor: colors.background,
           borderTopColor: colors.border,
+          display: isIndex ? "none" : "flex",
         },
         headerShown: false,
         tabBarButton: HapticTab,
