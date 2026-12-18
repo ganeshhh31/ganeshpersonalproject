@@ -28,7 +28,7 @@ type Props = {
   visible: boolean;
   initialStart: string;
   initialEnd: string;
-  locale: "en-IN" | "mr-IN";
+  locale: "en-IN" | "mr-IN" | "hi-IN";
   colors: {
     background: string;
     card: string;

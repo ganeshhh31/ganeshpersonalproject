@@ -3013,7 +3013,13 @@ export default function HomeScreen() {
             visible={isReportsCalendarVisible}
             initialStart={reportDateFrom}
             initialEnd={reportDateTo}
-            locale={language === "mr" ? "mr-IN" : "en-IN"}
+            locale={
+              language === "mr"
+                ? "mr-IN"
+                : language === "hi"
+                  ? "hi-IN"
+                  : "en-IN"
+            }
             colors={colors}
             labels={{
               title: t("filterReportsByDate"),
