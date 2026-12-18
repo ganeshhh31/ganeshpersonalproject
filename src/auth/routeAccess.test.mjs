@@ -26,4 +26,12 @@ describe("admin route access", () => {
       });
     }
   });
+
+  it("never exposes login and protected routes simultaneously after auth settles", () => {
+    for (const status of ["authenticated", "unauthenticated", "error"]) {
+      const guards = getAuthRouteGuards(status);
+      assert.equal(guards.login, !guards.protectedRoutes);
+      assert.equal(guards.modal, status === "authenticated");
+    }
+  });
 });

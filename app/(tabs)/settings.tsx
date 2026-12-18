@@ -3,7 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Platform,
@@ -78,6 +78,15 @@ export default function SettingsScreen() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const [isBackingUp, setIsBackingUp] = useState(false);
+  const loggingOutRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const toneBackground =
     resolvedTheme === "light"
@@ -86,16 +95,21 @@ export default function SettingsScreen() {
   const tintBackground = `${Colors[resolvedTheme].tint}22`;
 
   const handleLogout = async () => {
-    if (isLoggingOut) return;
+    if (loggingOutRef.current || isLoggingOut) return;
 
+    loggingOutRef.current = true;
     setIsLoggingOut(true);
     setLogoutError("");
     try {
       await logout();
     } catch (error) {
       console.error("Could not end the admin session", error);
-      setLogoutError(t("logoutFailed"));
-      setIsLoggingOut(false);
+      if (isMountedRef.current) {
+        setLogoutError(t("logoutFailed"));
+        setIsLoggingOut(false);
+      }
+    } finally {
+      loggingOutRef.current = false;
     }
   };
 

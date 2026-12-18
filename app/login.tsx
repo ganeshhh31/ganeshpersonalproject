@@ -1,6 +1,6 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Picker } from "@react-native-picker/picker";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
@@ -38,35 +38,66 @@ export default function LoginScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const passwordInput = useRef<TextInput>(null);
+  const submittingRef = useRef(false);
+  const retryingRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const accentColor = resolvedTheme === "dark" ? "#2563eb" : colors.tint;
+  const accentIconColor = resolvedTheme === "dark" ? "#60a5fa" : colors.tint;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const handleLogin = async () => {
-    if (isSubmitting) return;
+    if (submittingRef.current || isSubmitting || status === "authenticated") {
+      return;
+    }
 
+    submittingRef.current = true;
     Keyboard.dismiss();
     setErrorMessage("");
     setIsSubmitting(true);
 
     try {
       const result = await login(username, password);
-      if (!result.success) {
+      if (!result.success && isMountedRef.current) {
         setErrorMessage(t(loginFailureKeys[result.reason]));
       }
     } catch (error) {
       console.error("Could not save the admin session", error);
-      setErrorMessage(t("loginSessionSaveFailed"));
+      if (isMountedRef.current) {
+        setErrorMessage(t("loginSessionSaveFailed"));
+      }
     } finally {
-      setIsSubmitting(false);
+      submittingRef.current = false;
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
+    }
+  };
+
+  const handleRetryRestore = async () => {
+    if (retryingRef.current) return;
+    retryingRef.current = true;
+    try {
+      await retryRestore();
+    } finally {
+      retryingRef.current = false;
     }
   };
 
   if (status === "loading" || status === "error") {
     return (
       <SafeAreaView
+        edges={["top", "bottom", "left", "right"]}
         style={[styles.statusContainer, { backgroundColor: colors.background }]}
       >
         {status === "loading" ? (
           <>
-            <ActivityIndicator color={colors.tint} />
+            <ActivityIndicator color={accentColor} />
             <ThemedText>{t("loading")}</ThemedText>
           </>
         ) : (
@@ -74,15 +105,21 @@ export default function LoginScreen() {
             <MaterialIcons
               name="error-outline"
               size={32}
-              color={colors.tint}
+              color={accentIconColor}
             />
             <ThemedText style={styles.restoreError}>
               {t("loginRestoreFailed")}
             </ThemedText>
             <Pressable
               accessibilityRole="button"
-              onPress={() => void retryRestore()}
-              style={[styles.primaryButton, { backgroundColor: colors.tint }]}
+              onPress={() => void handleRetryRestore()}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                styles.retryButton,
+                { backgroundColor: accentColor },
+                pressed && styles.pressedButton,
+              ]}
+              testID="admin-retry-restore"
             >
               <ThemedText style={styles.primaryButtonText}>
                 {t("tryAgain")}
@@ -96,6 +133,7 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView
+      edges={["top", "bottom", "left", "right"]}
       style={[styles.safeArea, { backgroundColor: colors.background }]}
     >
       <KeyboardAvoidingView
@@ -103,8 +141,10 @@ export default function LoginScreen() {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
+          bounces={false}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
           <View
             style={[
@@ -138,6 +178,7 @@ export default function LoginScreen() {
                       label={option.label}
                       value={option.key}
                       color={colors.text}
+                      style={{ backgroundColor: colors.background }}
                     />
                   ))}
                 </Picker>
@@ -168,7 +209,7 @@ export default function LoginScreen() {
               </Pressable>
             </View>
 
-            <View style={[styles.brandMark, { backgroundColor: colors.tint }]}>
+            <View style={[styles.brandMark, { backgroundColor: accentColor }]}>
               <MaterialIcons name="content-cut" size={30} color="#fff" />
             </View>
             <ThemedText type="title" style={styles.title}>
@@ -188,6 +229,7 @@ export default function LoginScreen() {
                   autoCapitalize="none"
                   autoComplete="username"
                   autoCorrect={false}
+                  editable={!isSubmitting}
                   onChangeText={(value) => {
                     setUsername(value);
                     setErrorMessage("");
@@ -196,6 +238,7 @@ export default function LoginScreen() {
                   placeholder={t("loginUsernamePlaceholder")}
                   placeholderTextColor={colors.icon}
                   returnKeyType="next"
+                  submitBehavior="submit"
                   style={[
                     styles.input,
                     {
@@ -227,6 +270,7 @@ export default function LoginScreen() {
                     autoCapitalize="none"
                     autoComplete="current-password"
                     autoCorrect={false}
+                    editable={!isSubmitting}
                     onChangeText={(value) => {
                       setPassword(value);
                       setErrorMessage("");
@@ -248,6 +292,8 @@ export default function LoginScreen() {
                         : t("showPassword")
                     }
                     accessibilityRole="button"
+                    accessibilityState={{ disabled: isSubmitting }}
+                    disabled={isSubmitting}
                     onPress={() => setShowPassword((visible) => !visible)}
                     style={styles.passwordToggle}
                     testID="password-visibility-toggle"
@@ -264,6 +310,7 @@ export default function LoginScreen() {
               {errorMessage ? (
                 <ThemedText
                   accessibilityLiveRegion="polite"
+                  accessibilityRole="alert"
                   style={[
                     styles.errorMessage,
                     { color: resolvedTheme === "dark" ? "#ff8a80" : "#b42318" },
@@ -281,9 +328,7 @@ export default function LoginScreen() {
                 onPress={handleLogin}
                 style={({ pressed }) => [
                   styles.primaryButton,
-                  resolvedTheme === "dark"
-                    ? { backgroundColor: "#2563eb" }
-                    : { backgroundColor: colors.tint },
+                  { backgroundColor: accentColor },
                   pressed && styles.pressedButton,
                   isSubmitting && styles.disabledButton,
                 ]}
@@ -308,7 +353,7 @@ export default function LoginScreen() {
               <MaterialIcons
                 name="info-outline"
                 size={18}
-                color={colors.tint}
+                color={accentIconColor}
               />
               <ThemedText style={[styles.demoNoticeText, { color: colors.icon }]}>
                 {t("demoAuthNotice")}
@@ -331,8 +376,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     justifyContent: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 28,
+    paddingHorizontal: 16,
+    paddingTop: 20,
+    paddingBottom: 36,
   },
   card: {
     alignSelf: "center",
@@ -361,7 +407,9 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   languageControl: {
-    width: 132,
+    minWidth: 132,
+    maxWidth: 180,
+    flexShrink: 1,
     height: 44,
     borderWidth: 1,
     borderRadius: 12,
@@ -478,5 +526,8 @@ const styles = StyleSheet.create({
   restoreError: {
     maxWidth: 360,
     textAlign: "center",
+  },
+  retryButton: {
+    minWidth: 160,
   },
 });

@@ -26,6 +26,10 @@ describe("admin authentication service", () => {
       success: false,
       reason: "username-required",
     });
+    assert.deepEqual(await auth.login("   ", "demo@123"), {
+      success: false,
+      reason: "username-required",
+    });
     assert.deepEqual(await auth.login("admin", ""), {
       success: false,
       reason: "password-required",
@@ -38,15 +42,44 @@ describe("admin authentication service", () => {
       success: false,
       reason: "invalid-password",
     });
+    assert.deepEqual(await auth.login("admin", " demo@123 "), {
+      success: false,
+      reason: "invalid-password",
+    });
     assert.equal(store.value(), null);
 
-    assert.deepEqual(await auth.login("admin", "demo@123"), {
+    assert.deepEqual(await auth.login("  admin  ", "demo@123"), {
       success: true,
     });
     assert.equal(store.value(), "authenticated");
   });
 
-  it("restores a saved session and logs out without touching salon data", async () => {
+  it("handles corrupted or failing session storage without leaking access", async () => {
+    const corruptedStore = createMemoryStore("unexpected-value");
+    const corruptedAuth = createAdminAuthService(corruptedStore);
+    assert.equal(await corruptedAuth.restoreSession(), false);
+
+    const failingStore = {
+      get: async () => {
+        throw new Error("SecureStore read failed");
+      },
+      set: async () => {
+        throw new Error("SecureStore write failed");
+      },
+      remove: async () => {
+        throw new Error("SecureStore delete failed");
+      },
+    };
+    const failingAuth = createAdminAuthService(failingStore);
+    await assert.rejects(() => failingAuth.restoreSession(), /read failed/);
+    await assert.rejects(
+      () => failingAuth.login("admin", "demo@123"),
+      /write failed/,
+    );
+    await assert.rejects(() => failingAuth.logout(), /delete failed/);
+  });
+
+  it("restores a saved session, logs out, and signs back in without touching salon data", async () => {
     const storedData = new Map([
       ["workers", '[{"name":"Existing worker"}]'],
       ["services", '[{"name":"Custom service"}]'],
@@ -82,5 +115,13 @@ describe("admin authentication service", () => {
       assert.equal(storedData.get(key), value);
     }
     assert.equal(storedData.has(sessionKey), false);
+
+    assert.deepEqual(await restartedAuth.login("admin", "demo@123"), {
+      success: true,
+    });
+    assert.equal(await restartedAuth.restoreSession(), true);
+    for (const [key, value] of originalSalonData) {
+      assert.equal(storedData.get(key), value);
+    }
   });
 });

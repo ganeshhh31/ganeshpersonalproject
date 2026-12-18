@@ -2,7 +2,7 @@ import { Stack, type Href, usePathname, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import "react-native-reanimated";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, BackHandler, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { AuthProvider, useAuth } from "@/src/auth/authContext";
@@ -30,6 +30,18 @@ function AppShell() {
       : null,
   );
   const restoredRequestedPath = useRef(false);
+
+  useEffect(() => {
+    if (status !== "loading") {
+      return;
+    }
+
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => true,
+    );
+    return () => subscription.remove();
+  }, [status]);
 
   useEffect(() => {
     if (status !== "authenticated" || restoredRequestedPath.current) {
