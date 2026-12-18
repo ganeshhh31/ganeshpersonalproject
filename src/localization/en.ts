@@ -32,6 +32,15 @@ const en = {
   hidePassword: "Hide password",
   demoAuthNotice:
     "This is temporary local demo authentication. Credentials are embedded in the app and are not production security.",
+  salonDataBackup: "Salon data backup",
+  exportSalonData: "Export salon data",
+  restoreSalonData: "Restore salon data",
+  backupExportFailed: "Could not export salon data.",
+  backupInvalid: "This file is not a valid Pankaj OS salon backup.",
+  backupRestoreConfirm:
+    "Restore this backup? Existing salon records will be replaced.",
+  backupRestoreFailed: "Could not restore the salon backup.",
+  backupRestoreSuccess: "Salon backup restored.",
   aboutProject: "About Project Pankaj",
   aboutProjectDescription:
     "This salon dashboard helps you manage transactions, workers, services, expenses and reports from a single app.",

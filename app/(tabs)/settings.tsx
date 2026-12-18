@@ -1,6 +1,17 @@
 import { Picker } from "@react-native-picker/picker";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
@@ -8,6 +19,20 @@ import { Colors } from "@/constants/theme";
 import { useLocalization } from "@/src/localization/languageContext";
 import { useAppTheme } from "@/src/theme/themeContext";
 import { useAuth } from "@/src/auth/authContext";
+import {
+  SALON_BACKUP_KEYS,
+  validateSalonBackup,
+  type SalonBackup,
+} from "@/src/utils/salonBackup";
+
+const ARRAY_BACKUP_KEYS = new Set([
+  "workers",
+  "services",
+  "transactions",
+  "expenses",
+  "reports",
+  "settlements",
+]);
 
 const InfoRow = ({
   icon,
@@ -52,6 +77,7 @@ export default function SettingsScreen() {
   const { logout } = useAuth();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [isBackingUp, setIsBackingUp] = useState(false);
 
   const toneBackground =
     resolvedTheme === "light"
@@ -70,6 +96,112 @@ export default function SettingsScreen() {
       console.error("Could not end the admin session", error);
       setLogoutError(t("logoutFailed"));
       setIsLoggingOut(false);
+    }
+  };
+
+  const exportSalonData = async () => {
+    if (isBackingUp) return;
+    setIsBackingUp(true);
+    try {
+      const data: SalonBackup["data"] = {};
+      for (const key of SALON_BACKUP_KEYS) {
+        const stored = await AsyncStorage.getItem(key);
+        if (stored === null) continue;
+        if (ARRAY_BACKUP_KEYS.has(key)) {
+          const parsed = JSON.parse(stored);
+          if (!Array.isArray(parsed)) {
+            throw new Error(`Invalid stored array: ${key}`);
+          }
+          data[key] = parsed;
+        } else {
+          data[key] = stored;
+        }
+      }
+
+      const backup: SalonBackup = {
+        format: "pankaj-os-salon-backup",
+        version: 1,
+        createdAt: new Date().toISOString(),
+        data,
+      };
+      const json = JSON.stringify(backup, null, 2);
+
+      if (Platform.OS === "web") {
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `pankaj-os-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+      } else {
+        const directory = FileSystem.cacheDirectory;
+        if (!directory) throw new Error("Cache directory unavailable");
+        const uri = `${directory}pankaj-os-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        await FileSystem.writeAsStringAsync(uri, json);
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/json",
+          dialogTitle: t("exportSalonData"),
+        });
+      }
+    } catch (error) {
+      console.error("Could not export salon backup", error);
+      Alert.alert(t("error"), t("backupExportFailed"));
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const restoreSalonData = async () => {
+    if (isBackingUp) return;
+    setIsBackingUp(true);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "application/json",
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled || !result.assets[0]) return;
+
+      const asset = result.assets[0];
+      const json =
+        Platform.OS === "web" && asset.file
+          ? await asset.file.text()
+          : await FileSystem.readAsStringAsync(asset.uri);
+      const parsed: unknown = JSON.parse(json);
+      if (!validateSalonBackup(parsed)) {
+        Alert.alert(t("error"), t("backupInvalid"));
+        return;
+      }
+
+      Alert.alert(t("restoreSalonData"), t("backupRestoreConfirm"), [
+        { text: t("cancel"), style: "cancel" },
+        {
+          text: t("restoreSalonData"),
+          style: "destructive",
+          onPress: async () => {
+            try {
+              for (const [key, value] of Object.entries(parsed.data)) {
+                await AsyncStorage.setItem(
+                  key,
+                  ARRAY_BACKUP_KEYS.has(key)
+                    ? JSON.stringify(value)
+                    : String(value),
+                );
+              }
+              Alert.alert(t("success"), t("backupRestoreSuccess"));
+            } catch (error) {
+              console.error("Could not restore salon backup", error);
+              Alert.alert(t("error"), t("backupRestoreFailed"));
+            }
+          },
+        },
+      ]);
+    } catch (error) {
+      console.error("Could not read salon backup", error);
+      Alert.alert(t("error"), t("backupRestoreFailed"));
+    } finally {
+      setIsBackingUp(false);
     }
   };
 
@@ -202,6 +334,40 @@ export default function SettingsScreen() {
           >
             <ThemedText style={styles.logoutButtonText}>
               {isLoggingOut ? t("loggingOut") : t("logout")}
+            </ThemedText>
+          </Pressable>
+        </View>
+
+        <View
+          style={[
+            styles.accountSection,
+            {
+              backgroundColor: Colors[resolvedTheme].card,
+              borderColor: Colors[resolvedTheme].border,
+            },
+          ]}
+        >
+          <ThemedText type="defaultSemiBold" style={styles.sectionTitle}>
+            {t("salonDataBackup")}
+          </ThemedText>
+          <Pressable
+            accessibilityRole="button"
+            disabled={isBackingUp}
+            onPress={exportSalonData}
+            style={[styles.backupButton, { borderColor: Colors[resolvedTheme].tint }]}
+          >
+            <ThemedText style={styles.backupButtonText}>
+              {t("exportSalonData")}
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={isBackingUp}
+            onPress={restoreSalonData}
+            style={[styles.backupButton, { borderColor: Colors[resolvedTheme].tint }]}
+          >
+            <ThemedText style={styles.backupButtonText}>
+              {t("restoreSalonData")}
             </ThemedText>
           </Pressable>
         </View>
@@ -397,6 +563,18 @@ const styles = StyleSheet.create({
   },
   logoutButtonDisabled: {
     opacity: 0.7,
+  },
+  backupButton: {
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+  },
+  backupButtonText: {
+    fontSize: 15,
+    fontWeight: "700",
   },
   pickerWrapper: {
     borderWidth: 1,

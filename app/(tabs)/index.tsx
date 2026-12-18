@@ -28,6 +28,13 @@ import { ThemedText as Text } from "@/components/themed-text";
 import { downloadDailyReportPdf } from "@/src/utils/daily-report-pdf";
 import { tryResolveReportDate } from "@/src/utils/daily-report-pdf-content";
 import {
+  calculateWorkerShare,
+  parseCurrencyAmount,
+  sumRecordsMoney,
+} from "@/src/utils/financial";
+import { parseStoredLocalDate } from "@/src/utils/date";
+import { deduplicateById, parseJsonArray } from "@/src/utils/storage";
+import {
   DEFAULT_SERVICES,
   normalizeStoredServices,
   type ServiceRecord as Service,
@@ -68,10 +75,7 @@ const isValidDateRangeValue = (value: string) => {
 const formatLocalDateKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
-const parsePositiveAmount = (value: string): number | null => {
-  const amount = Number(value);
-  return Number.isFinite(amount) && amount > 0 ? amount : null;
-};
+const parsePositiveAmount = parseCurrencyAmount;
 
 const getProfitPalette = (profit: number, isDark: boolean) =>
   profit >= 0
@@ -227,11 +231,19 @@ interface Transaction {
   amount: number;
   paymentMode: string;
   date: string;
+  dateISO?: string;
   time: string;
 }
 
-const isTodayTransaction = (transaction: Transaction) =>
-  transaction.date === new Date().toLocaleDateString();
+const isTodayTransaction = (transaction: Transaction) => {
+  const localDate =
+    parseStoredLocalDate(transaction.dateISO) ??
+    parseStoredLocalDate(transaction.date);
+  return (
+    formatLocalDateKey(localDate ?? new Date(0)) ===
+    formatLocalDateKey(new Date())
+  );
+};
 
 const normalizeTransaction = (item: any): Transaction => ({
   id: typeof item.id === "number" ? item.id : Number(item.id) || Date.now(),
@@ -240,6 +252,7 @@ const normalizeTransaction = (item: any): Transaction => ({
   amount: Number(item.amount) || 0,
   paymentMode: item.paymentMode ?? "Cash",
   date: item.date ?? new Date().toLocaleDateString(),
+  dateISO: item.dateISO,
   time:
     item.time ??
     new Date().toLocaleTimeString([], {
@@ -855,36 +868,82 @@ export default function HomeScreen() {
 
       // Load transactions
       const saved = await AsyncStorage.getItem("transactions");
-      if (saved) {
-        const parsed = JSON.parse(saved) || [];
-        const normalized = parsed.map(normalizeTransaction);
-        setTransactions(normalized);
-        const total = normalized.reduce(
-          (sum: number, item: Transaction) => sum + item.amount,
-          0,
-        );
-        const cash = normalized
-          .filter((item: Transaction) => item.paymentMode === "Cash")
-          .reduce((sum: number, item: Transaction) => sum + item.amount, 0);
-        const upi = normalized
-          .filter((item: Transaction) => item.paymentMode === "UPI")
-          .reduce((sum: number, item: Transaction) => sum + item.amount, 0);
-        setTotalCollection(total);
-        setCashTotal(cash);
-        setUpiTotal(upi);
+      if (saved === null) {
+        setTransactions([]);
+        setTotalCollection(0);
+        setCashTotal(0);
+        setUpiTotal(0);
+      } else {
+        const parsed = parseJsonArray(saved);
+        if (parsed === null) {
+          console.error(
+            "Stored transactions JSON is invalid or not an array; leaving stored data untouched.",
+          );
+          setTransactions([]);
+          setTotalCollection(0);
+          setCashTotal(0);
+          setUpiTotal(0);
+        } else {
+          const normalized = deduplicateById(
+            parsed.map(normalizeTransaction),
+          );
+          setTransactions(normalized);
+          setTotalCollection(
+            sumRecordsMoney(normalized, (item) => item.amount),
+          );
+          setCashTotal(
+            sumRecordsMoney(
+              normalized.filter((item) => item.paymentMode === "Cash"),
+              (item) => item.amount,
+            ),
+          );
+          setUpiTotal(
+            sumRecordsMoney(
+              normalized.filter((item) => item.paymentMode === "UPI"),
+              (item) => item.amount,
+            ),
+          );
+        }
       }
 
       const savedReports = await AsyncStorage.getItem("reports");
-      if (savedReports) setReports(JSON.parse(savedReports));
+      if (savedReports !== null) {
+        const parsedReports = parseJsonArray(savedReports);
+        if (parsedReports === null) {
+          console.error(
+            "Stored reports JSON is invalid or not an array; leaving stored data untouched.",
+          );
+        } else {
+          setReports(parsedReports);
+        }
+      }
 
       const savedDayClosed = await AsyncStorage.getItem("dayClosed");
       if (savedDayClosed === "true") setDayClosed(true);
 
       const savedSettlements = await AsyncStorage.getItem("settlements");
-      if (savedSettlements) setSettlements(JSON.parse(savedSettlements));
+      if (savedSettlements !== null) {
+        const parsedSettlements = parseJsonArray(savedSettlements);
+        if (parsedSettlements === null) {
+          console.error(
+            "Stored settlements JSON is invalid or not an array; leaving stored data untouched.",
+          );
+        } else {
+          setSettlements(parsedSettlements);
+        }
+      }
 
       const savedExpenses = await AsyncStorage.getItem("expenses");
-      if (savedExpenses) setExpenses(JSON.parse(savedExpenses));
+      if (savedExpenses !== null) {
+        const parsedExpenses = parseJsonArray(savedExpenses);
+        if (parsedExpenses === null) {
+          console.error(
+            "Stored expenses JSON is invalid or not an array; leaving stored data untouched.",
+          );
+        } else {
+          setExpenses(parsedExpenses);
+        }
+      }
     } catch (error) {
       console.log(error);
     }
@@ -932,13 +991,18 @@ export default function HomeScreen() {
     }
 
     const now = new Date();
+    let transactionId = now.getTime();
+    while (transactions.some((transaction) => transaction.id === transactionId)) {
+      transactionId += 1;
+    }
     const newTransaction: Transaction = {
-      id: now.getTime(),
+      id: transactionId,
       worker: selectedWorker,
       service: selectedService,
       amount: transactionAmount,
       paymentMode,
       date: now.toLocaleDateString(),
+      dateISO: now.toISOString(),
       time: now.toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
@@ -1050,37 +1114,44 @@ export default function HomeScreen() {
 
   // V8 — Expense helpers
   const getTodayExpenses = () => {
-    const today = new Date().toLocaleDateString();
-    return expenses.filter((e) => e.date === today);
+    const todayKey = formatLocalDateKey(new Date());
+    return expenses.filter((expense) => {
+      const storedDate =
+        parseStoredLocalDate(expense.dateISO) ??
+        parseStoredLocalDate(expense.date);
+      return storedDate
+        ? formatLocalDateKey(storedDate) === todayKey
+        : expense.date === new Date().toLocaleDateString();
+    });
   };
 
   const getTodayExpenseTotal = () =>
-    getTodayExpenses().reduce((sum, e) => sum + e.amount, 0);
+    sumRecordsMoney(getTodayExpenses(), (expense) => expense.amount);
 
   const getMonthlyExpenseTotal = () => {
     const now = new Date();
-    return expenses
-      .filter((e) => {
+    const monthlyExpenses = expenses.filter((e) => {
         const d = e.dateISO ? new Date(e.dateISO) : new Date(e.date);
         return (
           d.getMonth() === now.getMonth() &&
           d.getFullYear() === now.getFullYear()
         );
-      })
-      .reduce((sum, e) => sum + e.amount, 0);
+      });
+    return sumRecordsMoney(monthlyExpenses, (expense) => expense.amount);
   };
 
   const getMonthlyRevenueTotal = () => {
     const now = new Date();
-    return reports
-      .filter((r) => {
+    return sumRecordsMoney(
+      reports.filter((r) => {
         const d = r.dateISO ? new Date(r.dateISO) : new Date(r.date);
         return (
           d.getMonth() === now.getMonth() &&
           d.getFullYear() === now.getFullYear()
         );
-      })
-      .reduce((sum, r) => sum + r.totalCollection, 0);
+      }),
+      (report) => report.totalCollection,
+    );
   };
 
   const closeDay = () => {
@@ -1117,7 +1188,7 @@ export default function HomeScreen() {
                 return {
                   worker: worker.name,
                   workDone,
-                  share: worker.name === "Pankaj" ? workDone : workDone / 2,
+                  share: calculateWorkerShare(worker.name, "Pankaj", workDone),
                 };
               });
 
@@ -1259,9 +1330,10 @@ export default function HomeScreen() {
   const showViewAllTransactions = todayTransactions.length > 10;
 
   const getWorkerTotal = (workerName: string) => {
-    return transactions
-      .filter((item) => item.worker === workerName)
-      .reduce((sum, item) => sum + item.amount, 0);
+    return sumRecordsMoney(
+      transactions.filter((item) => item.worker === workerName),
+      (item) => item.amount,
+    );
   };
 
   const navigateTo = (s: string) => {
@@ -1961,7 +2033,7 @@ export default function HomeScreen() {
         )
         .join("\n");
       const total = workerTransactions.reduce((s, t) => s + t.amount, 0);
-      const share = name === "Pankaj" ? total : total / 2;
+      const share = calculateWorkerShare(name, "Pankaj", total);
 
       Alert.alert(
         t("settleWorkerTitle", { workerName: name }),
@@ -2240,9 +2312,15 @@ export default function HomeScreen() {
       const d = r.dateISO ? new Date(r.dateISO) : new Date(r.date);
       return d >= startOfWeek;
     });
-    const weekRevenue = weekReports.reduce((s, r) => s + r.totalCollection, 0);
-    const weekCash = weekReports.reduce((s, r) => s + r.cashTotal, 0);
-    const weekUPI = weekReports.reduce((s, r) => s + r.upiTotal, 0);
+    const weekRevenue =
+      sumRecordsMoney(
+        weekReports,
+        (report) => report.totalCollection,
+      ) + totalCollection;
+    const weekCash =
+      sumRecordsMoney(weekReports, (report) => report.cashTotal) + cashTotal;
+    const weekUPI =
+      sumRecordsMoney(weekReports, (report) => report.upiTotal) + upiTotal;
 
     const monthReports = reports.filter((r) => {
       const d = r.dateISO ? new Date(r.dateISO) : new Date(r.date);
@@ -2251,26 +2329,31 @@ export default function HomeScreen() {
       );
     });
     const monthRevenue =
-      monthReports.reduce((s, r) => s + r.totalCollection, 0) + totalCollection;
-    const monthCash = monthReports.reduce((s, r) => s + r.cashTotal, 0);
-    const monthUPI = monthReports.reduce((s, r) => s + r.upiTotal, 0);
+      sumRecordsMoney(monthReports, (report) => report.totalCollection) +
+      totalCollection;
+    const monthCash =
+      sumRecordsMoney(monthReports, (report) => report.cashTotal) + cashTotal;
+    const monthUPI =
+      sumRecordsMoney(monthReports, (report) => report.upiTotal) + upiTotal;
 
-    const weekExpenses = expenses
-      .filter((e) => {
+    const weekExpenses = sumRecordsMoney(
+      expenses.filter((e) => {
         const d = e.dateISO ? new Date(e.dateISO) : new Date(e.date);
         return d >= startOfWeek;
-      })
-      .reduce((s, e) => s + e.amount, 0);
+      }),
+      (expense) => expense.amount,
+    );
 
-    const monthExpenses = expenses
-      .filter((e) => {
+    const monthExpenses = sumRecordsMoney(
+      expenses.filter((e) => {
         const d = e.dateISO ? new Date(e.dateISO) : new Date(e.date);
         return (
           d.getMonth() === now.getMonth() &&
           d.getFullYear() === now.getFullYear()
         );
-      })
-      .reduce((s, e) => s + e.amount, 0);
+      }),
+      (expense) => expense.amount,
+    );
 
     const monthProfit = monthRevenue - monthExpenses;
     const monthProfitPalette = getProfitPalette(monthProfit, isDark);
