@@ -1,0 +1,212 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===== HELPER FUNCTIONS =====
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function getSalon(salonId) {
+      return get(/databases/$(database)/documents/salons/$(salonId));
+    }
+
+    function salonExists(salonId) {
+      return exists(/databases/$(database)/documents/salons/$(salonId));
+    }
+
+    function isSalonOwner(salonId) {
+      return isSignedIn() && salonExists(salonId) &&
+             getSalon(salonId).data.ownerId == request.auth.uid;
+    }
+
+    function isSalonWorker(salonId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/salons/$(salonId)/workers/$(request.auth.uid));
+    }
+
+    function isSalonMember(salonId) {
+      return isSalonOwner(salonId) || isSalonWorker(salonId);
+    }
+
+    function getWorker(salonId, workerId) {
+      return get(/databases/$(database)/documents/salons/$(salonId)/workers/$(workerId));
+    }
+
+    function workerExistsAndActive(salonId, workerId) {
+      return exists(/databases/$(database)/documents/salons/$(salonId)/workers/$(workerId)) &&
+             getWorker(salonId, workerId).data.active == true;
+    }
+
+    function getService(salonId, serviceId) {
+      return get(/databases/$(database)/documents/salons/$(salonId)/services/$(serviceId));
+    }
+
+    function serviceExistsAndActive(salonId, serviceId) {
+      return exists(/databases/$(database)/documents/salons/$(salonId)/services/$(serviceId)) &&
+             getService(salonId, serviceId).data.active == true;
+    }
+
+    // ---- Input Validation ----
+    function isValidSalonCreate(data) {
+      return data.keys().hasAll(['name', 'email', 'currency', 'timezone', 'settings', 'ownerId']) &&
+             data.ownerId == request.auth.uid &&
+             data.currency == 'INR' &&
+             data.settings.keys().hasAll(['theme', 'language', 'workingHours', 'ownerName']) &&
+             data.settings.language in ['en', 'mr'] &&
+             data.settings.theme in ['light', 'dark', 'system'];
+    }
+
+    function isValidSalonUpdate(data) {
+      // Owner cannot change ownerId, cannot change currency
+      return !data.keys().hasAny(['ownerId', 'currency']) &&
+             data.settings.keys().hasAll(['theme', 'language', 'workingHours', 'ownerName']) &&
+             data.settings.language in ['en', 'mr'] &&
+             data.settings.theme in ['light', 'dark', 'system'];
+    }
+
+    function isValidWorkerData(data, isCreate) {
+      return data.keys().hasAll(['id', 'name', 'active', 'role', 'createdAt']) &&
+             data.id == request.resource.id && // Document ID matches worker ID
+             data.role in ['owner', 'worker'] &&
+             data.active == true && // Workers always created/updated as active
+             (isCreate ? data.createdAt == request.time : true);
+    }
+
+    function isValidWorkerUpdate(data) {
+      // Owner can deactivate/reactivate (active: boolean), update name
+      // Cannot change role to 'owner' (only one owner), cannot change id
+      return data.keys().hasOnly(['name', 'active', 'updatedAt']) &&
+             data.active in [true, false] &&
+             !data.keys().hasAny(['role', 'id', 'createdAt', 'userId']);
+    }
+
+    function isValidServiceData(data, isCreate) {
+      return data.keys().hasAll(['id', 'name', 'price', 'active', 'createdAt']) &&
+             data.id == request.resource.id &&
+             data.price >= 0 &&
+             data.active == true &&
+             (isCreate ? data.createdAt == request.time : true);
+    }
+
+    function isValidServiceUpdate(data) {
+      return data.keys().hasOnly(['name', 'price', 'active', 'updatedAt']) &&
+             data.price >= 0 &&
+             data.active in [true, false];
+    }
+
+    function isValidTransactionData(data, salonId) {
+      return data.keys().hasAll([
+        'workerId', 'workerName', 'serviceId', 'serviceName',
+        'amount', 'paymentMode', 'dateISO', 'time', 'createdAt'
+      ]) &&
+             data.amount > 0 &&
+             data.paymentMode in ['Cash', 'UPI', 'Card'] &&
+             workerExistsAndActive(salonId, data.workerId) &&
+             serviceExistsAndActive(salonId, data.serviceId) &&
+             data.workerName == getWorker(salonId, data.workerId).data.name &&
+             data.serviceName == getService(salonId, data.serviceId).data.name &&
+             data.createdAt == request.time;
+    }
+
+    function isValidExpenseData(data) {
+      return data.keys().hasAll(['amount', 'category', 'dateISO', 'time', 'createdAt']) &&
+             data.amount > 0 &&
+             data.category in [
+               'Rent', 'Electricity', 'Products', 'Salary',
+               'Maintenance', 'Water', 'Internet', 'Tea & Snacks', 'Other'
+             ] &&
+             data.createdAt == request.time;
+    }
+
+    function isValidReportData(data) {
+      return data.keys().hasAll([
+        'dateISO', 'closedAt', 'totalCollection', 'cashTotal', 'upiTotal',
+        'totalExpenses', 'profit', 'workerReport', 'serviceReport', 'expenses', 'createdAt'
+      ]) &&
+             data.createdAt == request.time;
+    }
+
+    function isValidSettlementData(data) {
+      return data.keys().hasAll(['workerId', 'workerName', 'amount', 'settledAt', 'createdAt']) &&
+             data.amount > 0 &&
+             data.createdAt == request.time;
+    }
+
+    // ===== SALONS =====
+    match /salons/{salonId} {
+      // Registration: authenticated user creates their salon
+      allow create: if isSignedIn() && isValidSalonCreate(request.resource.data);
+
+      // Owner: full CRUD; Worker: read-only
+      allow read: if isSalonMember(salonId);
+      allow update: if isSalonOwner(salonId) && isValidSalonUpdate(request.resource.data);
+      allow delete: if isSalonOwner(salonId);
+
+      // ===== WORKERS =====
+      match /workers/{workerId} {
+        allow read: if isSalonMember(salonId);
+
+        // Owner creates worker (active=true, role='worker')
+        allow create: if isSalonOwner(salonId)
+          && isValidWorkerData(request.resource.data, true)
+          && request.resource.data.role == 'worker'; // Only owner can be 'owner'
+
+        // Owner: update name, deactivate (active=false), reactivate (active=true)
+        allow update: if isSalonOwner(salonId) && isValidWorkerUpdate(request.resource.data);
+
+        // Owner deletes worker (but NOT themselves)
+        allow delete: if isSalonOwner(salonId) && workerId != request.auth.uid;
+      }
+
+      // ===== SERVICES =====
+      match /services/{serviceId} {
+        allow read: if isSalonMember(salonId);
+
+        // Owner creates service (active=true)
+        allow create: if isSalonOwner(salonId)
+          && isValidServiceData(request.resource.data, true);
+
+        // Owner: update name, price, deactivate/reactivate
+        allow update: if isSalonOwner(salonId) && isValidServiceUpdate(request.resource.data);
+
+        // Owner deletes service
+        allow delete: if isSalonOwner(salonId);
+      }
+
+      // ===== TRANSACTIONS =====
+      match /transactions/{transactionId} {
+        allow read: if isSalonMember(salonId);
+
+        // Owner OR worker (for themselves) can create
+        allow create: if isSalonMember(salonId)
+          && isValidTransactionData(request.resource.data, salonId)
+          && (isSalonOwner(salonId) || request.resource.data.workerId == request.auth.uid);
+
+        // Only owner can correct/delete
+        allow update, delete: if isSalonOwner(salonId);
+      }
+
+      // ===== EXPENSES =====
+      match /expenses/{expenseId} {
+        allow read: if isSalonMember(salonId);
+        allow create, update, delete: if isSalonOwner(salonId)
+          && isValidExpenseData(request.resource.data);
+      }
+
+      // ===== REPORTS (immutable) =====
+      match /reports/{reportId} {
+        allow read: if isSalonMember(salonId);
+        allow create: if isSalonOwner(salonId) && isValidReportData(request.resource.data);
+        allow update, delete: if false; // Immutable
+      }
+
+      // ===== SETTLEMENTS (immutable) =====
+      match /settlements/{settlementId} {
+        allow read: if isSalonMember(salonId);
+        allow create: if isSalonOwner(salonId) && isValidSettlementData(request.resource.data);
+        allow update, delete: if false; // Immutable
+      }
+    }
+  }
+}

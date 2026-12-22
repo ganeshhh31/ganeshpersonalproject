@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [master, feature/*]
+  pull_request:
+    branches: [master]
+
+jobs:
+  lint-and-typecheck:
+    name: Lint & Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Run typecheck
+        run: npm run typecheck
+
+  firestore-rules-test:
+    name: Firestore Rules Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Firebase CLI
+        run: |
+          curl -sL https://firebase.tools | bash
+          export PATH=$PATH:$HOME/.cache/firebase/tools
+          firebase --version
+
+      - name: Start Firebase Emulators (background)
+        run: |
+          firebase emulators:start --only firestore,auth --project=pankaj-hair-salon-test &
+          echo "Waiting for emulators to start..."
+          sleep 15
+          # Verify emulators are running
+          curl -s http://localhost:8080/ || echo "Firestore not ready yet"
+          curl -s http://localhost:9099/ || echo "Auth not ready yet"
+
+      - name: Run Firestore Rules Tests
+        run: npm run test:rules
+        env:
+          FIRESTORE_EMULATOR_HOST: localhost:8080
+          AUTH_EMULATOR_HOST: localhost:9099
+        timeout-minutes: 10
+
+  # Expo export test (optional)
+  # expo-export:
+  #   name: Expo Export
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with: { node-version: '20', cache: 'npm' }
+  #     - run: npm ci
+  #     - run: npx expo export --platform web
+  #     - run: npx expo export --platform android

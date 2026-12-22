@@ -1,11 +1,9 @@
 import en from "./en";
 import mr from "./mr";
-import hi from "./hi";
 
 export const translations = {
   en,
   mr,
-  hi,
 };
 
 export type Language = keyof typeof translations;
@@ -15,7 +13,6 @@ export type TranslationKey = keyof TranslationSet;
 export const languageOptions: { key: Language; label: string }[] = [
   { key: "en", label: en.languageEnglish },
   { key: "mr", label: mr.languageMarathi },
-  { key: "hi", label: hi.languageHindi },
 ];
 
 type BuiltInServiceNameKey =
