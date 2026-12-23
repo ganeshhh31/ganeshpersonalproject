@@ -117,6 +117,7 @@ export interface Settlement {
   workerName: string;
   amount: number; // Minor units
   settledAt: string; // HH:mm
+  dateISO: string; // ISO 8601 date
   createdAt: Timestamp;
 }
 

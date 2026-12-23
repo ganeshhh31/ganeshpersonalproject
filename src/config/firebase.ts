@@ -11,11 +11,61 @@ const firebaseConfig = {
   appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
 };
 
-let app: FirebaseApp;
-let auth: Auth;
-let db: Firestore;
+let app: FirebaseApp | null = null;
+let auth: Auth | null = null;
+let db: Firestore | null = null;
+let initializationError: Error | null = null;
+let persistenceEnabled = false;
 
-export function initializeFirebase(): { app: FirebaseApp; auth: Auth; db: Firestore } {
+function isConfigValid(): boolean {
+  return !!(
+    firebaseConfig.apiKey &&
+    firebaseConfig.authDomain &&
+    firebaseConfig.projectId &&
+    firebaseConfig.storageBucket &&
+    firebaseConfig.messagingSenderId &&
+    firebaseConfig.appId &&
+    firebaseConfig.apiKey !== "your-api-key-here"
+  );
+}
+
+function enablePersistenceIfNeeded(firestoreInstance: Firestore): void {
+  // Only enable on web (where window exists and IndexedDB is available)
+  // In React Native, persistence is enabled by default and cannot be configured via JS SDK
+  if (typeof window !== "undefined" && !persistenceEnabled) {
+    enableIndexedDbPersistence(firestoreInstance)
+      .then(() => {
+        persistenceEnabled = true;
+      })
+      .catch((err) => {
+        if (err.code === "failed-precondition") {
+          console.warn("Firestore persistence failed: multiple tabs open");
+        } else if (err.code === "unimplemented") {
+          console.warn("Firestore persistence not available in this environment");
+        } else {
+          console.warn("Firestore persistence error:", err.message);
+        }
+      });
+  } else if (typeof window === "undefined") {
+    // React Native: persistence is enabled by default in native SDKs
+    // For JS SDK on RN, we can't enable it, but we mark as handled
+    persistenceEnabled = true;
+  }
+}
+
+function initializeFirebaseInternal(): { app: FirebaseApp; auth: Auth; db: Firestore } {
+  if (initializationError) {
+    throw initializationError;
+  }
+
+  if (!isConfigValid()) {
+    const error = new Error(
+      "Firebase configuration is missing or incomplete. Please set EXPO_PUBLIC_FIREBASE_* environment variables in .env file."
+    );
+    initializationError = error;
+    throw error;
+  }
+
   if (getApps().length === 0) {
     app = initializeApp(firebaseConfig);
   } else {
@@ -25,29 +75,49 @@ export function initializeFirebase(): { app: FirebaseApp; auth: Auth; db: Firest
   auth = getAuth(app);
   db = getFirestore(app);
 
-  // Enable offline persistence for web (IndexedDB)
-  // Note: Not supported in React Native, but harmless to call
-  if (typeof window !== "undefined") {
-    enableIndexedDbPersistence(db).catch((err) => {
-      if (err.code === "failed-precondition") {
-        console.warn("Firestore persistence failed: multiple tabs open");
-      } else if (err.code === "unimplemented") {
-        console.warn("Firestore persistence not available in this environment");
-      }
-    });
-  }
+  // Enable persistence BEFORE any Firestore operations
+  enablePersistenceIfNeeded(db);
 
   return { app, auth, db };
 }
 
-export function getFirebaseAuth(): Auth {
-  if (!auth) initializeFirebase();
+export function initializeFirebase(): { app: FirebaseApp; auth: Auth; db: Firestore } {
+  // Return existing instances if already initialized
+  if (app && auth && db) {
+    return { app, auth, db };
+  }
+
+  return initializeFirebaseInternal();
+}
+
+export function getFirebaseAuth(): Auth | null {
+  if (!auth) {
+    try {
+      initializeFirebase();
+    } catch (error) {
+      console.warn("Firebase auth unavailable:", (error as Error).message);
+      return null;
+    }
+  }
   return auth;
 }
 
-export function getFirestoreDb(): Firestore {
-  if (!db) initializeFirebase();
+export function getFirestoreDb(): Firestore | null {
+  if (!db) {
+    try {
+      initializeFirebase();
+    } catch (error) {
+      console.warn("Firestore unavailable:", (error as Error).message);
+      return null;
+    }
+  }
   return db;
 }
 
-export { auth, db };
+export function isFirebaseConfigured(): boolean {
+  return isConfigValid();
+}
+
+export function getInitializationError(): Error | null {
+  return initializationError;
+}

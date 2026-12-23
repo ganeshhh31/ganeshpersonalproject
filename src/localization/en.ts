@@ -17,22 +17,23 @@ const en = {
   loggingOut: "Logging out...",
   logoutFailed: "Could not log out. Please try again.",
   loginSubtitle: "Sign in to manage your salon",
-  loginUsername: "Username",
+  loginEmail: "Email",
+  loginEmailPlaceholder: "Enter your email address",
   loginPassword: "Password",
-  loginUsernamePlaceholder: "Enter admin username",
-  loginPasswordPlaceholder: "Enter password",
+  loginPasswordPlaceholder: "Enter your password",
   loginSubmit: "Sign in",
-  loginUsernameRequired: "Enter your username.",
+  loginFailed: "Login failed. Please check your credentials.",
+  loginNoAccount: "Don't have an account?",
+  loginCreateAccount: "Create Account",
+  loginEmailRequired: "Enter your email.",
   loginPasswordRequired: "Enter your password.",
-  loginInvalidUsername: "The username is not recognized.",
+  loginInvalidEmail: "The email is not recognized.",
   loginInvalidPassword: "The password is incorrect.",
   loginSessionSaveFailed: "Could not save your session. Please try again.",
   loginRestoreFailed: "Could not check the saved session.",
   tryAgain: "Try again",
   showPassword: "Show password",
   hidePassword: "Hide password",
-  demoAuthNotice:
-    "This is temporary local demo authentication. Credentials are embedded in the app and are not production security.",
   salonDataBackup: "Salon data backup",
   exportSalonData: "Export salon data",
   restoreSalonData: "Restore salon data",
@@ -340,6 +341,37 @@ const en = {
     "This template includes an example of an animated component. The components/HelloWave.tsx component uses the react-native-reanimated library to create a waving hand animation.",
   exploreParallaxDescription:
     "The components/ParallaxScrollView.tsx component provides a parallax effect for the header image.",
+
+  // Registration
+  registerSubtitle: "Create your salon account",
+  registerOwnerName: "Owner Name",
+  registerOwnerNamePlaceholder: "Enter your full name",
+  registerEmail: "Email",
+  registerEmailPlaceholder: "Enter your email address",
+  registerPassword: "Password",
+  registerPasswordPlaceholder: "Enter password (min. 6 characters)",
+  registerConfirmPassword: "Confirm Password",
+  registerConfirmPasswordPlaceholder: "Confirm your password",
+  registerSubmit: "Create Account",
+  registerAlreadyHaveAccount: "Already have an account?",
+  registerLogin: "Sign in",
+  registrationFailed: "Registration failed. Please try again.",
+
+  // Email Verification
+  verifyEmailSubtitle: "Verify your email address",
+  verifyEmailInstruction: "We've sent a verification email to",
+  verificationEmailSent: "Verification email sent!",
+  resendVerificationEmail: "Resend Email",
+  checkVerificationStatus: "Check Status",
+  emailVerifiedSuccess: "Email Verified!",
+  salonCreating: "Creating your salon...",
+  resendFailed: "Failed to resend email. Please try again.",
+  verificationCheckFailed: "Failed to check verification status.",
+  salonCreationFailed: "Failed to create salon. Please try again.",
+
+  // Firebase Configuration Error
+  firebaseConfigError: "Firebase Configuration Error",
+  firebaseConfigHint: "Please add your Firebase credentials to the .env file and restart the app.",
 };
 
 export default en;

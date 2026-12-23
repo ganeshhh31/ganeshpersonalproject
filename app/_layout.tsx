@@ -20,12 +20,12 @@ export const unstable_settings = {
 function AppShell() {
   const { colors, resolvedTheme } = useAppTheme();
   const { t } = useLocalization();
-  const { status } = useAuth();
+  const { status, user, isFirebaseReady, initializationError } = useAuth();
   const routeGuards = getAuthRouteGuards(status);
   const pathname = usePathname();
   const router = useRouter();
   const [requestedProtectedPath] = useState(() =>
-    status === "loading" && pathname !== "/" && pathname !== "/login"
+    status === "loading" && pathname !== "/" && pathname !== "/login" && pathname !== "/(auth)/register" && pathname !== "/(auth)/verify-email"
       ? pathname
       : null,
   );
@@ -54,6 +54,26 @@ function AppShell() {
     }
   }, [requestedProtectedPath, router, status]);
 
+  // Show Firebase configuration error if not configured
+  if (initializationError) {
+    return (
+      <View style={styles.root}>
+        <View style={styles.errorContainer}>
+          <ThemedText type="title" style={styles.errorTitle}>
+            {t("firebaseConfigError")}
+          </ThemedText>
+          <ThemedText style={styles.errorMessage}>
+            {initializationError.message}
+          </ThemedText>
+          <ThemedText style={styles.errorHint}>
+            {t("firebaseConfigHint")}
+          </ThemedText>
+        </View>
+        <StatusBar style={resolvedTheme === "dark" ? "light" : "dark"} />
+      </View>
+    );
+  }
+
   return (
     <View style={styles.root}>
       <View
@@ -79,6 +99,16 @@ function AppShell() {
             guard={routeGuards.login}
           >
             <Stack.Screen name="login" options={{ headerShown: false }} />
+          </Stack.Protected>
+          <Stack.Protected
+            guard={routeGuards.login}
+          >
+            <Stack.Screen name="(auth)/register" options={{ headerShown: false }} />
+          </Stack.Protected>
+          <Stack.Protected
+            guard={routeGuards.login}
+          >
+            <Stack.Screen name="(auth)/verify-email" options={{ headerShown: false }} />
           </Stack.Protected>
         </Stack>
       </View>
@@ -112,6 +142,29 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 16,
     zIndex: 1,
+  },
+  errorContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+    gap: 16,
+  },
+  errorTitle: {
+    textAlign: "center",
+    fontSize: 20,
+    fontWeight: "700",
+  },
+  errorMessage: {
+    textAlign: "center",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  errorHint: {
+    textAlign: "center",
+    fontSize: 13,
+    lineHeight: 19,
+    opacity: 0.7,
   },
 });
 

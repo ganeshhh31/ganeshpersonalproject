@@ -16,23 +16,17 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ThemedText } from "@/components/themed-text";
 import { useAuth } from "@/src/auth/authContext";
-import type { AdminLoginFailure } from "@/src/auth/adminAuthService";
 import { useLocalization } from "@/src/localization/languageContext";
-import type { TranslationKey } from "@/src/localization";
 import { useAppTheme } from "@/src/theme/themeContext";
-
-const loginFailureKeys: Record<AdminLoginFailure, TranslationKey> = {
-  "username-required": "loginUsernameRequired",
-  "password-required": "loginPasswordRequired",
-  "invalid-username": "loginInvalidUsername",
-  "invalid-password": "loginInvalidPassword",
-};
+import { useRouter } from "expo-router";
 
 export default function LoginScreen() {
   const { status, login, retryRestore } = useAuth();
   const { t, language, languageOptions, setLanguage } = useLocalization();
   const { colors, resolvedTheme, setTheme } = useAppTheme();
-  const [username, setUsername] = useState("");
+  const router = useRouter();
+
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -62,12 +56,12 @@ export default function LoginScreen() {
     setIsSubmitting(true);
 
     try {
-      const result = await login(username, password);
+      const result = await login(email, password);
       if (!result.success && isMountedRef.current) {
-        setErrorMessage(t(loginFailureKeys[result.reason]));
+        setErrorMessage(result.error?.message ?? t("loginFailed"));
       }
     } catch (error) {
-      console.error("Could not save the admin session", error);
+      console.error("Login error:", error);
       if (isMountedRef.current) {
         setErrorMessage(t("loginSessionSaveFailed"));
       }
@@ -222,20 +216,20 @@ export default function LoginScreen() {
             <View style={styles.form}>
               <View style={styles.field}>
                 <ThemedText type="defaultSemiBold" style={styles.label}>
-                  {t("loginUsername")}
+                  {t("loginEmail")}
                 </ThemedText>
                 <TextInput
-                  accessibilityLabel={t("loginUsername")}
+                  accessibilityLabel={t("loginEmail")}
                   autoCapitalize="none"
-                  autoComplete="username"
+                  autoComplete="email"
                   autoCorrect={false}
                   editable={!isSubmitting}
                   onChangeText={(value) => {
-                    setUsername(value);
+                    setEmail(value);
                     setErrorMessage("");
                   }}
                   onSubmitEditing={() => passwordInput.current?.focus()}
-                  placeholder={t("loginUsernamePlaceholder")}
+                  placeholder={t("loginEmailPlaceholder")}
                   placeholderTextColor={colors.icon}
                   returnKeyType="next"
                   submitBehavior="submit"
@@ -247,8 +241,8 @@ export default function LoginScreen() {
                       color: colors.text,
                     },
                   ]}
-                  testID="admin-username-input"
-                  value={username}
+                  testID="login-email-input"
+                  value={email}
                 />
               </View>
 
@@ -282,14 +276,12 @@ export default function LoginScreen() {
                     returnKeyType="done"
                     secureTextEntry={!showPassword}
                     style={[styles.passwordInput, { color: colors.text }]}
-                    testID="admin-password-input"
+                    testID="login-password-input"
                     value={password}
                   />
                   <Pressable
                     accessibilityLabel={
-                      showPassword
-                        ? t("hidePassword")
-                        : t("showPassword")
+                      showPassword ? t("hidePassword") : t("showPassword")
                     }
                     accessibilityRole="button"
                     accessibilityState={{ disabled: isSubmitting }}
@@ -315,7 +307,7 @@ export default function LoginScreen() {
                     styles.errorMessage,
                     { color: resolvedTheme === "dark" ? "#ff8a80" : "#b42318" },
                   ]}
-                  testID="admin-login-error"
+                  testID="login-error"
                 >
                   {errorMessage}
                 </ThemedText>
@@ -332,7 +324,7 @@ export default function LoginScreen() {
                   pressed && styles.pressedButton,
                   isSubmitting && styles.disabledButton,
                 ]}
-                testID="admin-login-submit"
+                testID="login-submit"
               >
                 {isSubmitting ? (
                   <ActivityIndicator color="#fff" />
@@ -344,21 +336,21 @@ export default function LoginScreen() {
               </Pressable>
             </View>
 
-            <View
-              style={[
-                styles.demoNotice,
-                { backgroundColor: `${colors.tint}14` },
-              ]}
-            >
-              <MaterialIcons
-                name="info-outline"
-                size={18}
-                color={accentIconColor}
-              />
-              <ThemedText style={[styles.demoNoticeText, { color: colors.icon }]}>
-                {t("demoAuthNotice")}
+            <View style={styles.loginLink}>
+              <ThemedText style={styles.loginLinkText}>
+                {t("loginNoAccount")}
               </ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.replace("/(auth)/register")}
+                style={styles.loginLinkButton}
+              >
+                <ThemedText style={styles.loginLinkButtonText}>
+                  {t("loginCreateAccount")}
+                </ThemedText>
+              </Pressable>
             </View>
+
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -503,6 +495,23 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   pressedButton: { opacity: 0.82 },
+  loginLink: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 8,
+  },
+  loginLinkText: {
+    fontSize: 14,
+  },
+  loginLinkButton: {
+    paddingVertical: 2,
+  },
+  loginLinkButtonText: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
   demoNotice: {
     flexDirection: "row",
     alignItems: "flex-start",

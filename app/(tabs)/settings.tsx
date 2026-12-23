@@ -321,9 +321,6 @@ export default function SettingsScreen() {
           <ThemedText type="defaultSemiBold" style={styles.sectionTitle}>
             {t("adminAccount")}
           </ThemedText>
-          <ThemedText style={styles.demoAuthNotice}>
-            {t("demoAuthNotice")}
-          </ThemedText>
           {logoutError ? (
             <ThemedText
               style={[
